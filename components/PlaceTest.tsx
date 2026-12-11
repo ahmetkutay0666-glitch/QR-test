@@ -135,7 +135,7 @@ export default function PlaceTest({
     });
   }
 
-  // Arka planda otomatik kaydet
+  // Arka planda otomatik kaydet (Discord rate limit'e takılmamak için 10 sn)
   useEffect(() => {
     if (!canSave) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -147,7 +147,7 @@ export default function PlaceTest({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ placeId, selected }),
       }).catch(() => {});
-    }, 600);
+    }, 10000);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };

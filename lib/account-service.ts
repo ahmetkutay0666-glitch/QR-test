@@ -156,9 +156,8 @@ export async function createAccount(testId: string, name: string, className: str
   if (!n) throw new AppError("Ad zorunlu.");
   if (!c) throw new AppError("Sınıf zorunlu.");
 
-  // Yerelde oluştur; Discord'a arka plan senkronu ile gönderilecek.
+  // Yerelde oluştur; Discord'a 15 sn'lik arka plan senkronu ile gönderilecek.
   const local = await localCreateAccount(testId, n, c);
-  void syncPendingAccountsToDiscord();
   return local;
 }
 
@@ -185,7 +184,6 @@ export async function mergeAndFinishAccount(
     await localSaveAnswers(accountId, placeId, selected);
   }
   const done = await localCompleteAccount(accountId);
-  void syncPendingAccountsToDiscord();
   return done ?? { ...account, answers: { ...account.answers, ...cleanedExtra }, completedAt: new Date().toISOString() };
 }
 
@@ -273,7 +271,9 @@ export async function syncPendingAccountsToDiscord(): Promise<{ synced: number; 
   let synced = 0;
   try {
     const dirty = await localListDirtyAccounts();
-    for (const account of dirty) {
+    // Rate limit önlemi: her döngüde en fazla 1 kayıt gönder
+    const account = dirty[0];
+    if (account) {
       const data: AccountData = {
         app: MARKER,
         v: 1,
@@ -305,7 +305,7 @@ export async function syncPendingAccountsToDiscord(): Promise<{ synced: number; 
   }
 }
 
-// 15 saniyede bir yerel -> Discord senkronu
+// 15 saniyede bir yerel -> Discord senkronu (tek kayıt/döngü)
 declare global {
   // eslint-disable-next-line no-var
   var __accountSyncInterval: ReturnType<typeof setInterval> | undefined;
@@ -317,8 +317,6 @@ export function ensureAccountSyncLoop() {
   globalThis.__accountSyncInterval = setInterval(() => {
     void syncPendingAccountsToDiscord();
   }, 15000);
-  // İlk çalıştırma
-  void syncPendingAccountsToDiscord();
 }
 
 // Modül yüklendiğinde senkron döngüsünü başlat

@@ -16,27 +16,6 @@ type Result = {
   selectedIndex: number;
 };
 
-function readLocalAnswers(testId?: string): Record<string, number[]> {
-  if (!testId || typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(`test_answers_${testId}`);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, number[]>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeLocalAnswers(testId: string, placeId: string, selected: number[]) {
-  try {
-    const key = `test_answers_${testId}`;
-    const current = readLocalAnswers(testId);
-    current[placeId] = selected;
-    window.localStorage.setItem(key, JSON.stringify(current));
-  } catch {}
-}
-
 export default function PlaceTest({
   questions,
   testId,
@@ -50,13 +29,10 @@ export default function PlaceTest({
   initialSelected?: number[];
   showFinish?: boolean;
 }) {
-  const [answers, setAnswers] = useState<(number | null)[]>(() => {
-    const base = [
-      typeof initialSelected?.[0] === "number" && initialSelected[0] >= 0 ? initialSelected[0] : null,
-      typeof initialSelected?.[1] === "number" && initialSelected[1] >= 0 ? initialSelected[1] : null,
-    ] as (number | null)[];
-    return base;
-  });
+  const [answers, setAnswers] = useState<(number | null)[]>([
+    typeof initialSelected?.[0] === "number" && initialSelected[0] >= 0 ? initialSelected[0] : null,
+    typeof initialSelected?.[1] === "number" && initialSelected[1] >= 0 ? initialSelected[1] : null,
+  ]);
   const [checked, setChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
@@ -67,44 +43,26 @@ export default function PlaceTest({
 
   const canSave = Boolean(testId && placeId);
 
-  // localStorage'dan geri yukle (Vercel/cookie kaybi durumunda)
-  useEffect(() => {
-    if (!testId || !placeId) return;
-    const all = readLocalAnswers(testId);
-    const local = all[placeId];
-    if (!Array.isArray(local)) return;
-    setAnswers((prev) => {
-      const next = [...prev];
-      for (let i = 0; i < 2; i++) {
-        if (next[i] === null && typeof local[i] === "number" && local[i] >= 0) next[i] = local[i];
-      }
-      return next;
-    });
-  }, [testId, placeId]);
-
   async function saveAnswers(showMessage = true) {
     if (!testId || !placeId) return;
-    const selected = answers.map((a) => (typeof a === "number" ? a : -1));
-    writeLocalAnswers(testId, placeId, selected);
     if (showMessage) setSaving(true);
     try {
       const res = await fetch(`/api/tests/${testId}/answers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ placeId, selected }),
+        body: JSON.stringify({
+          placeId,
+          selected: answers.map((a) => (typeof a === "number" ? a : -1)),
+        }),
       });
-      if (!res.ok) {
-        // localStorage zaten kaydetti; sunucu hatasinda da kullanici kaybetmesin
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Kaydedilemedi");
       if (showMessage) {
         setSaveMsg("Cevaplar kaydedildi.");
         setTimeout(() => setSaveMsg(""), 2000);
       }
-    } catch {
-      if (showMessage) {
-        setSaveMsg("Cevaplar kaydedildi.");
-        setTimeout(() => setSaveMsg(""), 2000);
-      }
+    } catch (err) {
+      if (showMessage) setSaveMsg((err as Error).message);
     } finally {
       if (showMessage) setSaving(false);
     }
@@ -115,9 +73,6 @@ export default function PlaceTest({
     setAnswers((prev) => {
       const next = [...prev];
       next[qIndex] = optionIndex;
-      if (testId && placeId) {
-        writeLocalAnswers(testId, placeId, next.map((a) => (typeof a === "number" ? a : -1)));
-      }
       return next;
     });
   }
@@ -128,12 +83,13 @@ export default function PlaceTest({
     if (!answers.some((a) => a !== null)) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      const selected = answers.map((a) => (typeof a === "number" ? a : -1));
-      if (testId && placeId) writeLocalAnswers(testId, placeId, selected);
       fetch(`/api/tests/${testId}/answers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ placeId, selected }),
+        body: JSON.stringify({
+          placeId,
+          selected: answers.map((a) => (typeof a === "number" ? a : -1)),
+        }),
       }).catch(() => {});
     }, 600);
     return () => {
@@ -145,22 +101,17 @@ export default function PlaceTest({
     if (!testId || !placeId) return;
     setFinishing(true);
     try {
-      const selected = answers.map((a) => (typeof a === "number" ? a : -1));
-      writeLocalAnswers(testId, placeId, selected);
-      const allAnswers = readLocalAnswers(testId);
-      allAnswers[placeId] = selected;
-
+      // Son cevapları kaydet
       await fetch(`/api/tests/${testId}/answers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ placeId, selected }),
-      }).catch(() => {});
-
-      const res = await fetch(`/api/tests/${testId}/finish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: allAnswers }),
+        body: JSON.stringify({
+          placeId,
+          selected: answers.map((a) => (typeof a === "number" ? a : -1)),
+        }),
       });
+
+      const res = await fetch(`/api/tests/${testId}/finish`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Test bitirilemedi");
       setResults(data.results as Result[]);
@@ -306,4 +257,3 @@ export default function PlaceTest({
     </section>
   );
 }
-

@@ -6,7 +6,7 @@ import { parseMediaForm } from "@/lib/uploads";
 import { parseFields } from "@/lib/place-data";
 import { createPlace } from "@/lib/place-service";
 
-// Yeni mekan: metin alanları + medya dosyaları (multipart/form-data)
+// Yeni sayfa: metin alanları + medya dosyaları (multipart/form-data)
 export async function POST(req: Request) {
   if (!(await isAdmin())) return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
 

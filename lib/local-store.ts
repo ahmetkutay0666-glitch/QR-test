@@ -74,7 +74,7 @@ export async function localCreatePlace(data: PlaceData): Promise<string> {
 export async function localUpdatePlace(id: string, data: PlaceData): Promise<string> {
   const store = await readStore();
   const idx = store.places.findIndex((p) => p.id === id);
-  if (idx === -1) throw new Error("Mekan bulunamadi");
+  if (idx === -1) throw new Error("Sayfa bulunamadi");
   store.places[idx].data = data;
   await writeStore(store);
   return id;
@@ -83,7 +83,7 @@ export async function localUpdatePlace(id: string, data: PlaceData): Promise<str
 export async function localDeletePlace(id: string): Promise<void> {
   const store = await readStore();
   const next = store.places.filter((p) => p.id !== id);
-  if (next.length === store.places.length) throw new Error("Mekan bulunamadi");
+  if (next.length === store.places.length) throw new Error("Sayfa bulunamadi");
   const tests = store.tests.map((t) => ({ ...t, venueIds: t.venueIds.filter((v) => v !== id) }));
   await writeStore({ ...store, places: next, tests });
 }

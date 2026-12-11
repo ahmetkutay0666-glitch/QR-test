@@ -8,7 +8,7 @@ export default function DeleteTestButton({ id, name }: { id: string; name: strin
   const [busy, setBusy] = useState(false);
 
   async function onClick() {
-    if (!confirm(`"${name}" testi silinsin mi? Mekanlar tekrar listeye döner.`)) return;
+    if (!confirm(`"${name}" testi silinsin mi? Sayfalar tekrar listeye döner.`)) return;
     setBusy(true);
     const res = await fetch(`/api/tests/${id}`, { method: "DELETE" });
     setBusy(false);

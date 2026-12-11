@@ -1,4 +1,4 @@
-﻿// Mekan CRUD islemleri. Discord yapilandirilmis ise Discord'da, degilse yerel JSON dosyasinda tutulur.
+﻿// Sayfa CRUD islemleri. Discord yapilandirilmis ise Discord'da, degilse yerel JSON dosyasinda tutulur.
 import { randomUUID } from "crypto";
 import { LIMITS, hasDiscordConfig } from "./config";
 import {
@@ -140,7 +140,7 @@ export async function listPlaces(): Promise<{ id: string; name: string }[]> {
 
 export class NotFoundError extends AppError {
   constructor() {
-    super("Mekan bulunamadi", 404);
+    super("Sayfa bulunamadi", 404);
   }
 }
 

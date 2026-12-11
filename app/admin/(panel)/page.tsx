@@ -30,8 +30,8 @@ export default async function AdminHome() {
       <div className="mb-8 flex items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">Yönetim</p>
-          <h1 className="mt-2 text-2xl font-semibold text-neutral-100">Mekanlar ve Testler</h1>
-          <p className="mt-1 text-sm text-neutral-400">Mekanları yönetin, seçtiklerinizi ortak teste bağlayın.</p>
+          <h1 className="mt-2 text-2xl font-semibold text-neutral-100">Sayfalar ve Testler</h1>
+          <p className="mt-1 text-sm text-neutral-400">Sayfaları yönetin, seçtiklerinizi ortak teste bağlayın.</p>
         </div>
         <div className="flex items-center gap-3">
           <Link
@@ -44,7 +44,7 @@ export default async function AdminHome() {
             href="/admin/yeni"
             className="rounded-lg bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-900 transition hover:bg-white"
           >
-            + Yeni Mekan
+            + Yeni Sayfa
           </Link>
         </div>
       </div>
@@ -52,8 +52,8 @@ export default async function AdminHome() {
       <div className="space-y-8">
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-medium uppercase tracking-[0.16em] text-neutral-400">Mekanlar</h2>
-            <span className="text-xs text-neutral-500">{standaloneViews.length} mekan</span>
+            <h2 className="text-sm font-medium uppercase tracking-[0.16em] text-neutral-400">Sayfalar</h2>
+            <span className="text-xs text-neutral-500">{standaloneViews.length} sayfa</span>
           </div>
           <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">
             {standaloneViews.map((p, index) => (
@@ -82,7 +82,7 @@ export default async function AdminHome() {
               </div>
             ))}
             {standaloneViews.length === 0 && (
-              <p className="p-8 text-sm text-neutral-500">Bağımsız mekan yok. Yeni mekan ekleyebilir veya testleri aşağıdan yönetebilirsiniz.</p>
+              <p className="p-8 text-sm text-neutral-500">Bağımsız sayfa yok. Yeni sayfa ekleyebilir veya testleri aşağıdan yönetebilirsiniz.</p>
             )}
           </div>
         </section>
@@ -99,7 +99,7 @@ export default async function AdminHome() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-base font-semibold text-neutral-100">{t.name}</p>
-                    <p className="mt-1 text-xs text-neutral-500">{t.venues.length} mekan</p>
+                    <p className="mt-1 text-xs text-neutral-500">{t.venues.length} sayfa</p>
                   </div>
                   <div className="flex items-center gap-4 text-sm">
                     <Link href={`/test/${t.id}`} className="text-neutral-300 hover:text-white">
@@ -135,7 +135,7 @@ export default async function AdminHome() {
                     </div>
                   ))}
                   {t.venues.length === 0 && (
-                    <p className="text-sm text-neutral-500">Bu testte mekan yok.</p>
+                    <p className="text-sm text-neutral-500">Bu testte sayfa yok.</p>
                   )}
                 </div>
               </div>

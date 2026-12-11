@@ -81,7 +81,7 @@ export default function PlaceForm({ initial }: Props) {
 
     const trimmed = name.trim();
     if (!trimmed) {
-      setError("Mekan adı zorunlu.");
+      setError("Sayfa adı zorunlu.");
       return;
     }
 
@@ -142,18 +142,18 @@ export default function PlaceForm({ initial }: Props) {
     <form onSubmit={onSubmit} className="space-y-6 rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
       <div>
         <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">
-          {initial ? "Mekan" : "Yeni mekan"}
+          {initial ? "Sayfa" : "Yeni sayfa"}
         </p>
         <h2 className="mt-2 text-xl font-semibold text-neutral-100">
-          {initial ? "Mekanı düzenle" : "Mekan oluştur"}
+          {initial ? "Sayfayı düzenle" : "Sayfa oluştur"}
         </h2>
         <p className="mt-1 text-sm text-neutral-400">
-          Mekan adını girin ve 2 soruluk testi hazırlayın.
+          Sayfa adını girin ve 2 soruluk testi hazırlayın.
         </p>
       </div>
 
       <label className="block space-y-2">
-        <span className="text-sm text-neutral-300">Mekan adı *</span>
+        <span className="text-sm text-neutral-300">Sayfa adı *</span>
         <input
           name="name"
           value={name}

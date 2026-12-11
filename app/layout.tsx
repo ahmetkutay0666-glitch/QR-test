@@ -2,8 +2,8 @@
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Mekanlar", template: "%s | Mekanlar" },
-  description: "Mekan tanıtım sayfaları.",
+  title: { default: "Sayfalar", template: "%s | Sayfalar" },
+  description: "Sayfa tanıtım sayfaları.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -26,7 +26,7 @@ export async function getTestByVenueId(venueId: string): Promise<TestView | null
 export async function createTest(name: string, venueIds: string[]): Promise<string> {
   const cleanName = name.trim() || `Test ${new Date().toLocaleDateString("tr-TR")}`;
   const ids = Array.from(new Set(venueIds.filter((v) => typeof v === "string" && v.trim())));
-  if (ids.length === 0) throw new AppError("En az bir mekan secmelisiniz.");
+  if (ids.length === 0) throw new AppError("En az bir sayfa secmelisiniz.");
   return localCreateTest(cleanName, ids);
 }
 

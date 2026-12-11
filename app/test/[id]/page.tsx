@@ -34,7 +34,7 @@ export default async function TestDetailPage({ params }: Props) {
     <main className="min-h-screen bg-[#0f0f10] text-neutral-200">
       <div className="mx-auto max-w-3xl px-6 py-16">
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-8 text-sm text-neutral-400">
-          Bu testte mekan bulunamadı.{" "}
+          Bu testte sayfa bulunamadı.{" "}
           <Link href="/admin" className="text-neutral-200 underline underline-offset-4">
             Panele dön
           </Link>

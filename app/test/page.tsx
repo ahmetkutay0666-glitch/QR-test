@@ -27,7 +27,7 @@ export default async function TestBuilderPage() {
             <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Test</p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-neutral-100">Ortak Test Oluştur</h1>
             <p className="mt-2 text-sm text-neutral-400">
-              İstediğiniz mekanları seçin. Seçilen mekanlar bu teste taşınır.
+              İstediğiniz sayfaları seçin. Seçilen sayfalar bu teste taşınır.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -50,9 +50,9 @@ export default async function TestBuilderPage() {
           <CombinedTest venues={venues} />
         ) : (
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-8 text-sm text-neutral-400">
-            Teste eklenebilecek mekan kalmadı.{" "}
+            Teste eklenebilecek sayfa kalmadı.{" "}
             <Link href="/admin" className="text-neutral-200 underline underline-offset-4">
-              Mekanlara git
+              Sayfalara git
             </Link>
           </div>
         )}

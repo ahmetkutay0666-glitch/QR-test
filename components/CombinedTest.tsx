@@ -30,7 +30,7 @@ export default function CombinedTest({ venues }: { venues: Venue[] }) {
   async function create() {
     setError("");
     if (selectedIds.length === 0) {
-      setError("En az bir mekan seçin.");
+      setError("En az bir sayfa seçin.");
       return;
     }
     setBusy(true);
@@ -54,10 +54,10 @@ export default function CombinedTest({ venues }: { venues: Venue[] }) {
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-        <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">Mekan seçimi</p>
-        <h2 className="mt-2 text-lg font-semibold text-neutral-100">Teste dahil edilecek mekanlar</h2>
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">Sayfa seçimi</p>
+        <h2 className="mt-2 text-lg font-semibold text-neutral-100">Teste dahil edilecek sayfalar</h2>
         <p className="mt-1 text-sm text-neutral-400">
-          Seçtiğiniz mekanlar bu teste bağlanır ve mekanlar listesinden ayrılır.
+          Seçtiğiniz sayfalar bu teste bağlanır ve sayfalar listesinden ayrılır.
         </p>
 
         <label className="mt-5 block space-y-2">
@@ -105,7 +105,7 @@ export default function CombinedTest({ venues }: { venues: Venue[] }) {
             {busy ? "Oluşturuluyor..." : "Testi başlat"}
           </button>
           <p className="text-sm text-neutral-500">
-            {selectedVenues.length} mekan / {totalQuestions} soru
+            {selectedVenues.length} sayfa / {totalQuestions} soru
           </p>
         </div>
       </section>

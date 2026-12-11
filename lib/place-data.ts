@@ -1,4 +1,4 @@
-﻿// Mekan verisinin sekli, JSON kodlama/cozme ve form ayristirma.
+﻿// Sayfa verisinin sekli, JSON kodlama/cozme ve form ayristirma.
 import type { OutgoingFile } from "./discord";
 import { AppError } from "./errors";
 import { LIMITS } from "./config";
@@ -152,8 +152,8 @@ function sanitizeTest(raw: unknown): PlaceTest | null {
 
 export function parseFields(form: FormData): PlaceFields {
   const name = str(form.get("name"));
-  if (!name) throw new AppError("Mekan adi zorunlu");
-  if (name.length > 100) throw new AppError("Mekan adi en fazla 100 karakter olabilir");
+  if (!name) throw new AppError("Sayfa adi zorunlu");
+  if (name.length > 100) throw new AppError("Sayfa adi en fazla 100 karakter olabilir");
 
   const fields: PlaceFields = {
     name,

@@ -20,7 +20,7 @@ const loadPlace = cache(getPlace);
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const place = await loadPlace(id);
-  if (!place) return { title: "Mekan bulunamadı" };
+  if (!place) return { title: "Sayfa bulunamadı" };
   return { title: place.data.name, description: place.data.summary ?? undefined };
 }
 
@@ -54,12 +54,12 @@ export default async function VisitorPage({ params, searchParams }: Props) {
           <div className="mb-8 rounded-2xl border border-neutral-800 bg-neutral-900 p-4">
             <p className="text-[11px] uppercase tracking-[0.16em] text-neutral-500">{test.name}</p>
             <p className="mt-1 text-sm text-neutral-300">
-              Mekan {index + 1} / {total}
+              Sayfa {index + 1} / {total}
             </p>
           </div>
         )}
 
-        <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Mekan</p>
+        <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Sayfa</p>
         <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-100 md:text-5xl">
           {d.name}
         </h1>

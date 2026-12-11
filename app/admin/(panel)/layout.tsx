@@ -10,7 +10,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       <header className="border-b border-neutral-800 bg-[#141415]">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <Link href="/admin" className="text-sm font-semibold tracking-wide text-neutral-100">
-            Mekan Paneli
+            Sayfa Paneli
           </Link>
           <a
             href="/api/admin/logout"
@@ -24,7 +24,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             href="/admin"
             className="rounded-md px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100"
           >
-            Mekanlar & Testler
+            Sayfalar & Testler
           </Link>
           <Link
             href="/admin/skorlar"

@@ -98,6 +98,11 @@ export async function localGetTest(id: string): Promise<LocalTest | null> {
   return store.tests.find((t) => t.id === id) ?? null;
 }
 
+export async function localGetTestByVenueId(venueId: string): Promise<LocalTest | null> {
+  const store = await readStore();
+  return store.tests.find((t) => t.venueIds.includes(venueId)) ?? null;
+}
+
 export async function localCreateTest(name: string, venueIds: string[]): Promise<string> {
   const store = await readStore();
   const id = `local-test-${randomUUID().slice(0, 8)}`;
@@ -139,6 +144,11 @@ export async function localGetAccount(id: string): Promise<LocalAccount | null> 
   return store.accounts.find((a) => a.id === id) ?? null;
 }
 
+export async function localListAccountsByTest(testId: string): Promise<LocalAccount[]> {
+  const store = await readStore();
+  return store.accounts.filter((a) => a.testId === testId);
+}
+
 export async function localSaveAnswers(accountId: string, placeId: string, selected: number[]): Promise<LocalAccount | null> {
   const store = await readStore();
   const idx = store.accounts.findIndex((a) => a.id === accountId);
@@ -158,6 +168,13 @@ export async function localCompleteAccount(accountId: string): Promise<LocalAcco
   store.accounts[idx] = { ...store.accounts[idx], completedAt: new Date().toISOString() };
   await writeStore(store);
   return store.accounts[idx];
+}
+
+export async function localDeleteAccount(accountId: string): Promise<void> {
+  const store = await readStore();
+  const next = store.accounts.filter((a) => a.id !== accountId);
+  if (next.length === store.accounts.length) throw new Error("Hesap bulunamadi");
+  await writeStore({ ...store, accounts: next });
 }
 
 export function isLocalId(id: string) {

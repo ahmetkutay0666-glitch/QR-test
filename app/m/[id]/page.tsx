@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { getEmbedUrl } from "@/lib/media";
 import { getPlace } from "@/lib/place-service";
-import { getTest } from "@/lib/test-service";
+import { getTest, getTestByVenueId } from "@/lib/test-service";
 import { getCurrentAccountForTest } from "@/lib/account-service";
 import PlaceTest from "@/components/PlaceTest";
 import TestAccountGate from "@/components/TestAccountGate";
@@ -37,12 +37,12 @@ export default async function VisitorPage({ params, searchParams }: Props) {
   const heroImage = place.images[0];
 
   const testId = typeof sp.test === "string" ? sp.test : null;
-  const test = testId ? await getTest(testId) : null;
+  const test = testId ? await getTest(testId) : await getTestByVenueId(id);
   const venueIds = test?.venueIds ?? [];
   const index = test ? venueIds.indexOf(id) : -1;
   const total = venueIds.length;
 
-  const account = test ? await getCurrentAccountForTest(test.id) : null;
+  const account = test && index >= 0 ? await getCurrentAccountForTest(test.id) : null;
   if (test && index >= 0 && !account) {
     return <TestAccountGate testId={test.id} testName={test.name} />;
   }

@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: Props) {
     const account = await createAccount(id, body.name ?? "", body.className ?? "");
 
     const store = await cookies();
-    store.set(accountCookieName(), account.id, {
+    store.set(accountCookieName(), JSON.stringify({ id: account.id, testId: account.testId }), {
       httpOnly: true,
       sameSite: "lax",
       path: "/",

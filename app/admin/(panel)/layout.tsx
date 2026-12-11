@@ -19,6 +19,20 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             Çıkış
           </a>
         </div>
+        <div className="mx-auto flex max-w-6xl gap-2 px-6 pb-3">
+          <Link
+            href="/admin"
+            className="rounded-md px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100"
+          >
+            Mekanlar & Testler
+          </Link>
+          <Link
+            href="/admin/skorlar"
+            className="rounded-md px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100"
+          >
+            Skor Tablosu
+          </Link>
+        </div>
       </header>
       {children}
     </div>

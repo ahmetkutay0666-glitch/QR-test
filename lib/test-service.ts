@@ -3,6 +3,7 @@ import {
   localCreateTest,
   localDeleteTest,
   localGetTest,
+  localGetTestByVenueId,
   localListTests,
   type LocalTest,
 } from "./local-store";
@@ -16,6 +17,10 @@ export async function listTests(): Promise<TestView[]> {
 
 export async function getTest(id: string): Promise<TestView | null> {
   return localGetTest(id);
+}
+
+export async function getTestByVenueId(venueId: string): Promise<TestView | null> {
+  return localGetTestByVenueId(venueId);
 }
 
 export async function createTest(name: string, venueIds: string[]): Promise<string> {

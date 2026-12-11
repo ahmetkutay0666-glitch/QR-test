@@ -15,10 +15,7 @@ export type PlaceFormInitial = {
   test?: { questions: [TestQuestion, TestQuestion] } | null;
 };
 
-type Props = {
-  maxMb?: number;
-  initial?: PlaceFormInitial;
-};
+type Props = { initial?: PlaceFormInitial };
 
 const emptyQuestion = (): TestQuestion => ({
   question: "",

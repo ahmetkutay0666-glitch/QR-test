@@ -1,7 +1,9 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getPlace } from "@/lib/place-service";
 import { getTest } from "@/lib/test-service";
+import { getCurrentAccountForTest } from "@/lib/account-service";
+import TestAccountGate from "@/components/TestAccountGate";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +19,11 @@ export default async function TestDetailPage({ params }: Props) {
   const places = (await Promise.all(test.venueIds.map((vid) => getPlace(vid)))).filter(
     (p): p is NonNullable<typeof p> => p !== null
   );
+
+  const account = await getCurrentAccountForTest(test.id);
+  if (!account) {
+    return <TestAccountGate testId={test.id} testName={test.name} />;
+  }
 
   const first = places[0];
   if (first) {

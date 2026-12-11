@@ -30,12 +30,20 @@ export default async function TestBuilderPage() {
               İstediğiniz mekanları seçin. Seçilen mekanlar bu teste taşınır.
             </p>
           </div>
-          <Link
-            href="/admin"
-            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800"
-          >
-            Panele dön
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/skorlar"
+              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800"
+            >
+              Skor Tablosu
+            </Link>
+            <Link
+              href="/admin"
+              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800"
+            >
+              Panele dön
+            </Link>
+          </div>
         </div>
 
         {venues.length > 0 ? (

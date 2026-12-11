@@ -1,10 +1,10 @@
-// Mekan verisinin şekli, JSON kodlama/çözme ve form ayrıştırma. Tarayıcıda da kullanılabilir.
+﻿// Mekan verisinin sekli, JSON kodlama/cozme ve form ayristirma.
 import type { OutgoingFile } from "./discord";
 import { AppError } from "./errors";
 import { LIMITS } from "./config";
 
 export const MARKER = "mekan-discord";
-export const HEADER = "🏛️ ";
+export const HEADER = "[Mekan] ";
 
 export const DOT_STYLES = [
   "square",
@@ -28,7 +28,16 @@ export const DEFAULT_QR: QrSettings = {
   dotsStyle: "rounded",
 };
 
-// Discord'da mesaj JSON'u: mekan metinleri ve QR ayarları
+export type TestQuestion = {
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number; // 0-3
+};
+
+export type PlaceTest = {
+  questions: [TestQuestion, TestQuestion];
+};
+
 export type PlaceData = {
   app: typeof MARKER;
   v: 1;
@@ -38,14 +47,17 @@ export type PlaceData = {
   history: string | null;
   videoUrl: string | null;
   qr: QrSettings;
+  test?: PlaceTest | null;
+  accessKey?: string;
 };
 
-export type PlaceFields = Pick<PlaceData, "name" | "summary" | "description" | "history" | "videoUrl">;
+export type PlaceFields = Pick<PlaceData, "name" | "summary" | "description" | "history" | "videoUrl"> & {
+  test?: PlaceTest | null;
+};
 
 export type MediaRole = "image" | "audio" | "video" | "logo";
 export type Role = MediaRole | "data";
 
-// Dosya adının başındaki rol, medyanın ne olduğunu belirler (ör. "image-<uuid>.jpg")
 export const MEDIA_RULES: Record<MediaRole, Record<string, string>> = {
   image: { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" },
   logo: { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" },
@@ -71,7 +83,6 @@ export function isPlaceData(x: unknown): x is PlaceData {
   return o.app === MARKER && typeof o.name === "string";
 }
 
-// Mesaj içeriğine göm: "🏛️ Ad\n```json\n{...}\n```". Sığmazsa data.json eki kullanılır.
 export function encodePlace(data: PlaceData): { content: string; dataFile: OutgoingFile | null } {
   const header = `${HEADER}${data.name.slice(0, 100)}`;
   const json = JSON.stringify(data);
@@ -113,12 +124,38 @@ export function sanitizeQr(raw: unknown): QrSettings {
 const str = (v: FormDataEntryValue | null) =>
   typeof v === "string" && v.trim() ? v.trim() : null;
 
+function sanitizeTest(raw: unknown): PlaceTest | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.questions) || o.questions.length !== 2) return null;
+
+  const questions = o.questions.map((q) => {
+    if (typeof q !== "object" || q === null) return null;
+    const qq = q as Record<string, unknown>;
+    const question = typeof qq.question === "string" ? qq.question.trim() : "";
+    const opts = Array.isArray(qq.options) ? qq.options : [];
+    if (opts.length !== 4) return null;
+    const options = opts.map((opt) => (typeof opt === "string" ? opt.trim() : ""));
+    const correctIndex =
+      typeof qq.correctIndex === "number" && Number.isInteger(qq.correctIndex) && qq.correctIndex >= 0 && qq.correctIndex <= 3
+        ? qq.correctIndex
+        : -1;
+    if (!question) return null;
+    if (options.some((opt) => !opt)) return null;
+    if (correctIndex < 0) return null;
+    return { question, options: options as [string, string, string, string], correctIndex };
+  });
+
+  if (questions.some((q) => q === null)) return null;
+  return { questions: questions as [TestQuestion, TestQuestion] };
+}
+
 export function parseFields(form: FormData): PlaceFields {
   const name = str(form.get("name"));
-  if (!name) throw new AppError("Mekan adı zorunlu");
-  if (name.length > 100) throw new AppError("Mekan adı en fazla 100 karakter olabilir");
+  if (!name) throw new AppError("Mekan adi zorunlu");
+  if (name.length > 100) throw new AppError("Mekan adi en fazla 100 karakter olabilir");
 
-  const fields = {
+  const fields: PlaceFields = {
     name,
     summary: str(form.get("summary")),
     description: str(form.get("description")),
@@ -126,13 +163,33 @@ export function parseFields(form: FormData): PlaceFields {
     videoUrl: str(form.get("videoUrl")),
   };
 
+  const rawTest = str(form.get("test"));
+  if (rawTest) {
+    try {
+      const parsed = JSON.parse(rawTest);
+      const test = sanitizeTest(parsed);
+      if (!test) throw new AppError("Test bilgileri gecersiz. Her soru icin 4 secenek ve dogru cevap secilmelidir.");
+      fields.test = test;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError("Test bilgileri okunamadi.");
+    }
+  } else {
+    // Allow empty test (not provided) to keep old behavior.
+    // If user sends explicit empty marker, treat as null.
+    const marker = form.get("test");
+    if (typeof marker === "string" && marker.trim() === "") {
+      // no test provided
+    }
+  }
+
   for (const [key, value] of Object.entries(fields)) {
     if (typeof value === "string" && value.length > LIMITS.maxTextLength) {
       throw new AppError(`${key} en fazla ${LIMITS.maxTextLength} karakter olabilir`);
     }
   }
   if (fields.videoUrl && !/^https?:\/\//i.test(fields.videoUrl)) {
-    throw new AppError("Video linki http:// veya https:// ile başlamalı");
+    throw new AppError("Video linki http:// veya https:// ile baslamali");
   }
   return fields;
 }
@@ -146,6 +203,15 @@ export function parseRemoveIds(form: FormData): string[] {
   }
 }
 
+function makeAccessKey() {
+  return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+}
+
+export function ensureAccessKey(data: PlaceData): PlaceData {
+  if (data.accessKey && typeof data.accessKey === "string") return data;
+  return { ...data, accessKey: makeAccessKey() };
+}
+
 export function newPlaceData(fields: PlaceFields): PlaceData {
-  return { app: MARKER, v: 1, ...fields, qr: DEFAULT_QR };
+  return { app: MARKER, v: 1, ...fields, qr: DEFAULT_QR, test: fields.test ?? null, accessKey: makeAccessKey() };
 }

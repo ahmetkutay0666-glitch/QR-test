@@ -1,87 +1,122 @@
-"use client";
+﻿"use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
-export type ExistingMedia = { id: string; url: string };
+type TestQuestion = {
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+};
 
 export type PlaceFormInitial = {
   id: string;
   name: string;
-  summary: string | null;
-  description: string | null;
-  history: string | null;
-  videoUrl: string | null;
-  images: ExistingMedia[];
-  audio: ExistingMedia | null;
-  video: ExistingMedia | null;
+  test?: { questions: [TestQuestion, TestQuestion] } | null;
 };
 
-type Props = { initial?: PlaceFormInitial; maxMb: number };
+type Props = { initial?: PlaceFormInitial };
 
-const MAX_IMAGES = 6;
-const input =
-  "w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500";
+const emptyQuestion = (): TestQuestion => ({
+  question: "",
+  options: ["", "", "", ""],
+  correctIndex: 0,
+});
 
-export default function PlaceForm({ initial, maxMb }: Props) {
+function normalizeInitialTest(test?: { questions: [TestQuestion, TestQuestion] } | null): [TestQuestion, TestQuestion] {
+  if (!test || !Array.isArray(test.questions) || test.questions.length !== 2) {
+    return [emptyQuestion(), emptyQuestion()];
+  }
+  return test.questions.map((q) => ({
+    question: q?.question ?? "",
+    options: [
+      q?.options?.[0] ?? "",
+      q?.options?.[1] ?? "",
+      q?.options?.[2] ?? "",
+      q?.options?.[3] ?? "",
+    ] as [string, string, string, string],
+    correctIndex:
+      typeof q?.correctIndex === "number" && q.correctIndex >= 0 && q.correctIndex <= 3 ? q.correctIndex : 0,
+  })) as [TestQuestion, TestQuestion];
+}
+
+export default function PlaceForm({ initial }: Props) {
   const router = useRouter();
-
-  const [v, setV] = useState({
-    name: initial?.name ?? "",
-    summary: initial?.summary ?? "",
-    description: initial?.description ?? "",
-    history: initial?.history ?? "",
-    videoUrl: initial?.videoUrl ?? "",
-  });
-
-  const [images, setImages] = useState<ExistingMedia[]>(initial?.images ?? []);
-  const [audio, setAudio] = useState<ExistingMedia | null>(initial?.audio ?? null);
-  const [video, setVideo] = useState<ExistingMedia | null>(initial?.video ?? null);
-  const [removeIds, setRemoveIds] = useState<string[]>([]);
-
-  const [newImages, setNewImages] = useState<File[]>([]);
-  const [newAudio, setNewAudio] = useState<File | null>(null);
-  const [newVideo, setNewVideo] = useState<File | null>(null);
-
+  const [name, setName] = useState(initial?.name ?? "");
+  const [questions, setQuestions] = useState<[TestQuestion, TestQuestion]>(
+    normalizeInitialTest(initial?.test)
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const previews = useMemo(() => newImages.map((f) => URL.createObjectURL(f)), [newImages]);
-  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
-
-  const onText = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-    setV((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-
-  function removeExisting(m: ExistingMedia, kind: "image" | "audio" | "video") {
-    setRemoveIds((prev) => [...prev, m.id]);
-    if (kind === "image") setImages((prev) => prev.filter((x) => x.id !== m.id));
-    if (kind === "audio") setAudio(null);
-    if (kind === "video") setVideo(null);
+  function setQuestionText(index: number, value: string) {
+    setQuestions((prev) => {
+      const next = [...prev] as [TestQuestion, TestQuestion];
+      next[index] = { ...next[index], question: value };
+      return next;
+    });
   }
 
-  function submit(e: FormEvent) {
+  function setOption(qIndex: number, oIndex: number, value: string) {
+    setQuestions((prev) => {
+      const next = [...prev] as [TestQuestion, TestQuestion];
+      const options = [...next[qIndex].options] as [string, string, string, string];
+      options[oIndex] = value;
+      next[qIndex] = { ...next[qIndex], options };
+      return next;
+    });
+  }
+
+  function setCorrect(qIndex: number, correctIndex: number) {
+    setQuestions((prev) => {
+      const next = [...prev] as [TestQuestion, TestQuestion];
+      next[qIndex] = { ...next[qIndex], correctIndex };
+      return next;
+    });
+  }
+
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
 
-    if (images.length + newImages.length > MAX_IMAGES) {
-      setError(`En fazla ${MAX_IMAGES} fotoğraf ekleyebilirsiniz`);
-      return;
-    }
-    const tooBig = [...newImages, newAudio, newVideo].find(
-      (f): f is File => !!f && f.size > maxMb * 1024 * 1024
-    );
-    if (tooBig) {
-      setError(`"${tooBig.name}" ${maxMb} MB sınırını aşıyor. Büyük videolar için YouTube/Vimeo linki kullanın.`);
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("Mekan adı zorunlu.");
       return;
     }
 
-    run(async () => {
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      if (!q.question.trim()) {
+        setError(`${i + 1}. soru boş olamaz.`);
+        return;
+      }
+      for (let j = 0; j < q.options.length; j++) {
+        if (!q.options[j].trim()) {
+          setError(`${i + 1}. soru için ${j + 1}. şık boş olamaz.`);
+          return;
+        }
+      }
+    }
+
+    const test = {
+      questions: questions.map((q) => ({
+        question: q.question.trim(),
+        options: q.options.map((o) => o.trim()) as [string, string, string, string],
+        correctIndex: q.correctIndex,
+      })) as [TestQuestion, TestQuestion],
+    };
+
+    setBusy(true);
+    try {
       const fd = new FormData();
-      Object.entries(v).forEach(([k, val]) => fd.append(k, val));
-      fd.append("removeIds", JSON.stringify(removeIds));
-      newImages.forEach((f) => fd.append("images", f));
-      if (newAudio) fd.append("audio", newAudio);
-      if (newVideo) fd.append("video", newVideo);
+      fd.append("name", trimmed);
+      fd.append("summary", "");
+      fd.append("description", "");
+      fd.append("history", "");
+      fd.append("videoUrl", "");
+      fd.append("test", JSON.stringify(test));
+      fd.append("removeIds", "[]");
 
       const id = initial?.id;
       const res = await fetch(id ? `/api/places/${id}` : "/api/places", {
@@ -92,22 +127,10 @@ export default function PlaceForm({ initial, maxMb }: Props) {
       if (!res.ok) throw new Error(data.error ?? "Kaydedilemedi");
 
       if (id) {
-        setNewImages([]);
-        setNewAudio(null);
-        setNewVideo(null);
-        setRemoveIds([]);
         router.refresh();
       } else {
         router.push(`/admin/${data.id}`);
       }
-    });
-  }
-
-  async function run(fn: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    try {
-      await fn();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -116,122 +139,97 @@ export default function PlaceForm({ initial, maxMb }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-6 rounded-2xl bg-white p-6 shadow-sm">
-      <h2 className="text-xl font-semibold">{initial ? "Mekanı Düzenle" : "Yeni Mekan"}</h2>
-
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Mekan adı *</span>
-        <input name="name" value={v.name} onChange={onText} required maxLength={100} className={input} />
-      </label>
-
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Kısa özet</span>
-        <input name="summary" value={v.summary} onChange={onText} className={input} />
-      </label>
-
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Genel açıklama</span>
-        <textarea name="description" rows={5} value={v.description} onChange={onText} className={input} />
-      </label>
-
-      <label className="block space-y-1">
-        <span className="text-sm font-medium">Tarihi / kültürel bilgiler</span>
-        <textarea name="history" rows={5} value={v.history} onChange={onText} className={input} />
-      </label>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">
-          Görseller ({images.length + newImages.length}/{MAX_IMAGES})
-        </legend>
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          onChange={(e) => setNewImages((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
-        />
-        <div className="grid grid-cols-3 gap-3">
-          {images.map((img) => (
-            <div key={img.id} className="relative">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={img.url} alt="" className="h-24 w-full rounded-lg object-cover" />
-              <button
-                type="button"
-                onClick={() => removeExisting(img, "image")}
-                className="absolute right-1 top-1 rounded bg-black/60 px-2 text-xs text-white"
-              >
-                Sil
-              </button>
-            </div>
-          ))}
-          {previews.map((src, i) => (
-            <div key={src} className="relative">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt="" className="h-24 w-full rounded-lg object-cover opacity-80 ring-2 ring-indigo-400" />
-              <button
-                type="button"
-                onClick={() => setNewImages((prev) => prev.filter((_, j) => j !== i))}
-                className="absolute right-1 top-1 rounded bg-black/60 px-2 text-xs text-white"
-              >
-                Vazgeç
-              </button>
-            </div>
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Sesli rehber (MP3 / WAV, en fazla {maxMb} MB)</legend>
-        {audio && (
-          <div className="flex items-center gap-3">
-            <audio controls src={audio.url} className="w-full" />
-            <button type="button" onClick={() => removeExisting(audio, "audio")} className="text-sm text-red-600">
-              Kaldır
-            </button>
-          </div>
-        )}
-        <input
-          type="file"
-          accept="audio/mpeg,audio/wav"
-          onChange={(e) => setNewAudio(e.target.files?.[0] ?? null)}
-        />
-        {newAudio && <p className="text-xs text-slate-500">Seçildi: {newAudio.name}</p>}
-      </fieldset>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Tanıtım videosu</legend>
-        <input
-          name="videoUrl"
-          value={v.videoUrl}
-          onChange={onText}
-          placeholder="YouTube / Vimeo linki (önerilir)"
-          className={input}
-        />
-        <p className="text-xs text-slate-500">
-          Veya MP4 yükleyin (en fazla {maxMb} MB). Büyük videolar için link kullanın.
+    <form onSubmit={onSubmit} className="space-y-6 rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
+      <div>
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-neutral-500">
+          {initial ? "Mekan" : "Yeni mekan"}
         </p>
-        {video && (
-          <div className="flex items-center gap-3">
-            <video controls src={video.url} className="w-full rounded-lg" />
-            <button type="button" onClick={() => removeExisting(video, "video")} className="text-sm text-red-600">
-              Kaldır
-            </button>
-          </div>
-        )}
-        <input
-          type="file"
-          accept="video/mp4"
-          onChange={(e) => setNewVideo(e.target.files?.[0] ?? null)}
-        />
-        {newVideo && <p className="text-xs text-slate-500">Seçildi: {newVideo.name}</p>}
-      </fieldset>
+        <h2 className="mt-2 text-xl font-semibold text-neutral-100">
+          {initial ? "Mekanı düzenle" : "Mekan oluştur"}
+        </h2>
+        <p className="mt-1 text-sm text-neutral-400">
+          Mekan adını girin ve 2 soruluk testi hazırlayın.
+        </p>
+      </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      <label className="block space-y-2">
+        <span className="text-sm text-neutral-300">Mekan adı *</span>
+        <input
+          name="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          maxLength={100}
+          placeholder="Örn. Giriş Holü"
+          className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-neutral-100 placeholder:text-neutral-600 outline-none focus:border-neutral-500"
+        />
+      </label>
+
+      <div className="space-y-5">
+        <div>
+          <p className="text-sm font-medium text-neutral-200">Test soruları</p>
+          <p className="mt-1 text-xs text-neutral-500">Her soru için 4 şık girin ve doğru olanı işaretleyin.</p>
+        </div>
+
+        {questions.map((q, qIndex) => (
+          <div key={qIndex} className="space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/40 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium text-neutral-200">Soru {qIndex + 1}</p>
+              <span className="text-xs text-neutral-500">4 şık / 1 doğru</span>
+            </div>
+
+            <label className="block space-y-2">
+              <span className="text-xs text-neutral-400">Soru metni</span>
+              <input
+                value={q.question}
+                onChange={(e) => setQuestionText(qIndex, e.target.value)}
+                placeholder={`Soru ${qIndex + 1}`}
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-neutral-100 placeholder:text-neutral-600 outline-none focus:border-neutral-500"
+              />
+            </label>
+
+            <div className="space-y-2">
+              <p className="text-xs text-neutral-400">Şıklar (doğru olanı seçin)</p>
+              {q.options.map((opt, oIndex) => (
+                <label
+                  key={oIndex}
+                  className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${
+                    q.correctIndex === oIndex
+                      ? "border-emerald-700 bg-emerald-950/20"
+                      : "border-neutral-800 bg-neutral-950"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`correct-${qIndex}`}
+                    checked={q.correctIndex === oIndex}
+                    onChange={() => setCorrect(qIndex, oIndex)}
+                    className="h-4 w-4 accent-emerald-500"
+                  />
+                  <span className="w-6 text-xs text-neutral-500">{String.fromCharCode(65 + oIndex)}</span>
+                  <input
+                    value={opt}
+                    onChange={(e) => setOption(qIndex, oIndex, e.target.value)}
+                    placeholder={`${String.fromCharCode(65 + oIndex)} şıkkı`}
+                    className="w-full bg-transparent text-sm text-neutral-100 placeholder:text-neutral-600 outline-none"
+                  />
+                  {q.correctIndex === oIndex && (
+                    <span className="shrink-0 text-[11px] text-emerald-400">Doğru</span>
+                  )}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {error && <p className="text-sm text-red-400">{error}</p>}
 
       <button
         disabled={busy}
-        className="rounded-lg bg-indigo-600 px-5 py-2.5 font-medium text-white disabled:opacity-50"
+        className="rounded-lg bg-neutral-100 px-5 py-2.5 text-sm font-medium text-neutral-900 transition hover:bg-white disabled:opacity-50"
       >
-        {busy ? "Discord'a kaydediliyor..." : "Kaydet"}
+        {busy ? "Kaydediliyor..." : "Kaydet"}
       </button>
     </form>
   );

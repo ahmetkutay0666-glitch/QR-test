@@ -1,6 +1,6 @@
-// Mekan CRUD işlemleri. Tüm veri Discord kanalındaki mesajlarda tutulur.
+﻿// Mekan CRUD islemleri. Discord yapilandirilmis ise Discord'da, degilse yerel JSON dosyasinda tutulur.
 import { randomUUID } from "crypto";
-import { LIMITS } from "./config";
+import { LIMITS, hasDiscordConfig } from "./config";
 import {
   createMessage,
   deleteMessage,
@@ -15,9 +15,9 @@ import {
 import { AppError } from "./errors";
 import {
   encodePlace,
+  ensureAccessKey,
   extFor,
   extractInlineData,
-  HEADER,
   isPlaceData,
   newPlaceData,
   roleOf,
@@ -26,6 +26,14 @@ import {
   type PlaceFields,
   type UploadedFile,
 } from "./place-data";
+import {
+  isLocalId,
+  localCreatePlace,
+  localDeletePlace,
+  localGetPlace,
+  localListPlaces,
+  localUpdatePlace,
+} from "./local-store";
 
 export type Media = { id: string; filename: string; url: string; role: MediaRole };
 
@@ -41,7 +49,6 @@ export type PlaceView = {
 
 const MESSAGE_ID = /^\d{5,25}$/;
 
-// Mesajın veri kısmını okur: önce data.json eki, yoksa içerikteki JSON bloğu
 async function readData(msg: DiscordMessage): Promise<PlaceData | null> {
   const file = msg.attachments.find((a) => a.filename === "data.json");
   if (file) {
@@ -59,21 +66,44 @@ function toMedia(a: DiscordAttachment): Media | null {
   return { id: a.id, filename: a.filename, url: a.url, role };
 }
 
-// Yalnızca bu uygulamanın (botun) mesajlarını kabul eder
-export async function getPlace(id: string): Promise<PlaceView | null> {
-  if (!MESSAGE_ID.test(id)) return null;
+function localToView(place: { id: string; data: PlaceData; media: { id: string; filename: string; url: string; role: MediaRole }[] }): PlaceView {
+  const media = place.media;
+  return {
+    id: place.id,
+    data: place.data,
+    message: { id: place.id, content: "", author: { id: "local" }, attachments: [] },
+    images: media.filter((m) => m.role === "image"),
+    audio: media.find((m) => m.role === "audio") ?? null,
+    video: media.find((m) => m.role === "video") ?? null,
+    logo: media.find((m) => m.role === "logo") ?? null,
+  };
+}
 
+export async function getPlace(id: string): Promise<PlaceView | null> {
+  if (isLocalId(id) || !hasDiscordConfig()) {
+    const local = await localGetPlace(id);
+    if (!local) return null;
+    if (!local.data.accessKey) {
+      const fixed = ensureAccessKey(local.data);
+      await localUpdatePlace(id, fixed);
+      return localToView({ ...local, data: fixed });
+    }
+    return localToView(local);
+  }
+
+  if (!MESSAGE_ID.test(id)) return null;
   const msg = await fetchMessage(id);
   if (!msg) return null;
   if (msg.author.id !== (await getBotUserId())) return null;
 
   const data = await readData(msg);
   if (!data) return null;
+  const safeData = ensureAccessKey(data);
 
   const media = msg.attachments.map(toMedia).filter((m): m is Media => m !== null);
   return {
     id,
-    data,
+    data: safeData,
     message: msg,
     images: media.filter((m) => m.role === "image"),
     audio: media.find((m) => m.role === "audio") ?? null,
@@ -83,19 +113,34 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
 }
 
 export async function listPlaces(): Promise<{ id: string; name: string }[]> {
-  const msgs = await listBotMessages();
-  return msgs
-    .filter(
-      (m) =>
-        m.content.startsWith(HEADER) &&
-        (m.content.includes("```json") || m.attachments.some((a) => a.filename === "data.json"))
-    )
-    .map((m) => ({ id: m.id, name: m.content.split("\n")[0].slice(HEADER.length) }));
+  const local = await localListPlaces();
+  if (!hasDiscordConfig()) return local;
+
+  try {
+    const msgs = await listBotMessages();
+    const discord = (
+      await Promise.all(
+        msgs.map(async (m) => {
+          const hasData = m.content.includes("```json") || m.attachments.some((a) => a.filename === "data.json");
+          if (!hasData) return null;
+          const data = await readData(m);
+          if (!data) return null;
+          return { id: m.id, name: data.name };
+        })
+      )
+    ).filter((p): p is { id: string; name: string } => p !== null);
+
+    const seen = new Set(local.map((p) => p.id));
+    return [...local, ...discord.filter((p) => !seen.has(p.id))];
+  } catch {
+    // Discord erisilemezse yerel kayitlari goster.
+    return local;
+  }
 }
 
 export class NotFoundError extends AppError {
   constructor() {
-    super("Mekan bulunamadı", 404);
+    super("Mekan bulunamadi", 404);
   }
 }
 
@@ -106,7 +151,6 @@ type WriteOpts = {
   files: UploadedFile[];
 };
 
-// Ortak yazma: yeni mesaj gönderir veya mevcut mesajı (aynı ID ile) günceller
 async function writePlace({ data, current, removeIds, files }: WriteOpts): Promise<string> {
   const existing = current?.attachments ?? [];
   const removed = new Set(removeIds);
@@ -114,16 +158,16 @@ async function writePlace({ data, current, removeIds, files }: WriteOpts): Promi
 
   const keep = existing.filter((a) => {
     const role = roleOf(a.filename);
-    if (!role || role === "data") return false;      // eski data.json her zaman yenilenir
-    if (removed.has(a.id)) return false;             // kullanıcı kaldırdı
-    if (role !== "image" && newRoles.has(role)) return false; // tekil medya yenisiyle değişir
+    if (!role || role === "data") return false;
+    if (removed.has(a.id)) return false;
+    if (role !== "image" && newRoles.has(role)) return false;
     return true;
   });
 
   const keptImages = keep.filter((a) => roleOf(a.filename) === "image").length;
   const newImages = files.filter((f) => f.role === "image").length;
   if (keptImages + newImages > LIMITS.maxImages) {
-    throw new AppError(`En fazla ${LIMITS.maxImages} fotoğraf ekleyebilirsiniz`);
+    throw new AppError(`En fazla ${LIMITS.maxImages} fotograf ekleyebilirsiniz`);
   }
 
   const { content, dataFile } = encodePlace(data);
@@ -135,7 +179,7 @@ async function writePlace({ data, current, removeIds, files }: WriteOpts): Promi
   if (dataFile) outgoing.push(dataFile);
 
   if (keep.length + outgoing.length > LIMITS.maxAttachments) {
-    throw new AppError("Discord mesaj başına en fazla 10 dosya kabul eder; bazı medyaları kaldırın");
+    throw new AppError("Discord mesaj basina en fazla 10 dosya kabul eder; bazi medyalari kaldirin");
   }
 
   if (current) {
@@ -147,6 +191,9 @@ async function writePlace({ data, current, removeIds, files }: WriteOpts): Promi
 }
 
 export async function createPlace(fields: PlaceFields, files: UploadedFile[]): Promise<string> {
+  if (!hasDiscordConfig()) {
+    return localCreatePlace(newPlaceData(fields));
+  }
   return writePlace({ data: newPlaceData(fields), current: null, removeIds: [], files });
 }
 
@@ -156,6 +203,11 @@ export async function updatePlace(
   removeIds: string[],
   files: UploadedFile[]
 ): Promise<string> {
+  if (isLocalId(id) || !hasDiscordConfig()) {
+    const existing = await localGetPlace(id);
+    if (!existing) throw new NotFoundError();
+    return localUpdatePlace(id, { ...existing.data, ...fields });
+  }
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
   return writePlace({
@@ -172,6 +224,11 @@ export async function updateQr(
   logo: UploadedFile | null,
   removeLogo: boolean
 ): Promise<string> {
+  if (isLocalId(id) || !hasDiscordConfig()) {
+    const existing = await localGetPlace(id);
+    if (!existing) throw new NotFoundError();
+    return localUpdatePlace(id, { ...existing.data, qr });
+  }
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
 
@@ -185,6 +242,12 @@ export async function updateQr(
 }
 
 export async function deletePlace(id: string): Promise<void> {
+  if (isLocalId(id) || !hasDiscordConfig()) {
+    const existing = await localGetPlace(id);
+    if (!existing) throw new NotFoundError();
+    await localDeletePlace(id);
+    return;
+  }
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
   await deleteMessage(id);

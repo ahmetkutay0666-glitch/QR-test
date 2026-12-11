@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,7 +8,7 @@ export default function DeleteButton({ id, name }: { id: string; name: string })
   const [busy, setBusy] = useState(false);
 
   async function onClick() {
-    if (!confirm(`"${name}" silinsin mi? Discord'daki mesaj kalıcı olarak silinecek.`)) return;
+    if (!confirm(`"${name}" silinsin mi? Bu işlem geri alınamaz.`)) return;
     setBusy(true);
     const res = await fetch(`/api/places/${id}`, { method: "DELETE" });
     setBusy(false);
@@ -20,7 +20,11 @@ export default function DeleteButton({ id, name }: { id: string; name: string })
   }
 
   return (
-    <button onClick={onClick} disabled={busy} className="text-red-600 hover:underline disabled:opacity-50">
+    <button
+      onClick={onClick}
+      disabled={busy}
+      className="text-neutral-500 transition hover:text-red-400 disabled:opacity-50"
+    >
       {busy ? "Siliniyor..." : "Sil"}
     </button>
   );

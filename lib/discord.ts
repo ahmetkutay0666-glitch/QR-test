@@ -21,18 +21,35 @@ export type DiscordMessage = {
 
 export type OutgoingFile = { filename: string; type: string; data: Buffer };
 
+let nextDiscordAt = 0;
+let discordQueue: Promise<void> = Promise.resolve();
+const MIN_DISCORD_GAP_MS = 1500;
+
+async function waitDiscordTurn() {
+  const run = discordQueue.then(async () => {
+    const wait = Math.max(0, nextDiscordAt - Date.now());
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    nextDiscordAt = Date.now() + MIN_DISCORD_GAP_MS;
+  });
+  // Kuyruğu ilerlet (hata olsa bile zincir kopmasın)
+  discordQueue = run.catch(() => {});
+  await run;
+}
+
 async function request(path: string, init: RequestInit = {}, attempt = 0): Promise<Response> {
   const { botToken } = getConfig();
+  await waitDiscordTurn();
   const res = await fetch(`${API}${path}`, {
     ...init,
     cache: "no-store",
     headers: { Authorization: `Bot ${botToken}`, ...(init.headers ?? {}) },
   });
 
-  // Hız sınırı: Discord'un beklemeyi istediği süre kadar bekleyip bir kez daha dene
-  if (res.status === 429 && attempt < 2) {
+  // Hız sınırı: Discord'un beklemeyi istediği süre kadar bekleyip tekrar dene
+  if (res.status === 429 && attempt < 4) {
     const body = (await res.json().catch(() => ({}))) as { retry_after?: number };
-    const waitMs = Math.min((body.retry_after ?? 1) * 1000, 5000);
+    const waitMs = Math.min(Math.ceil((body.retry_after ?? 1) * 1000) + 500, 15000);
+    nextDiscordAt = Date.now() + waitMs;
     await new Promise((r) => setTimeout(r, waitMs));
     return request(path, init, attempt + 1);
   }

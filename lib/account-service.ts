@@ -8,6 +8,8 @@ import {
   localDeleteAccount,
   localGetAccount,
   localListAccountsByTest,
+  localListDirtyAccounts,
+  localMarkAccountSynced,
   localSaveAnswers,
 } from "./local-store";
 
@@ -23,6 +25,8 @@ export type AccountView = {
   answers: Record<string, number[]>;
   completedAt?: string | null;
   createdAt: string;
+  discordId?: string;
+  dirty?: boolean;
 };
 
 type AccountData = {
@@ -86,30 +90,58 @@ function cleanSelected(selected: unknown): number[] {
   });
 }
 
-async function getDiscordAccount(id: string): Promise<AccountView | null> {
-  const msg = await fetchMessage(id);
-  if (!msg) return null;
-  const data = parseAccountMessage(msg.content);
-  if (!data) return null;
-  return { id, ...data };
-}
-
-async function saveDiscordAccount(id: string, data: AccountData): Promise<void> {
-  await editMessage(id, encodeAccount(data), [], []);
-}
-
 export async function getCurrentAccount(): Promise<AccountView | null> {
   const store = await cookies();
   const ref = parseCookie(store.get(COOKIE)?.value);
   if (!ref) return null;
-  if (!hasDiscordConfig() || ref.id.startsWith("local-")) {
-    return localGetAccount(ref.id);
+  // Yerel öncelikli (rate limit önlemi).
+  const local = await localGetAccount(ref.id);
+  if (local) return local;
+
+  // Eski Discord-only oturumları yerel depoya aktar (tek seferlik)
+  if (hasDiscordConfig() && !ref.id.startsWith("local-")) {
+    try {
+      const msg = await fetchMessage(ref.id);
+      if (msg) {
+        const data = parseAccountMessage(msg.content);
+        if (data && data.testId === ref.testId) {
+          const imported = {
+            id: ref.id, // eski cookie id'sini koru
+            testId: data.testId,
+            name: data.name,
+            className: data.className,
+            answers: data.answers ?? {},
+            completedAt: data.completedAt ?? null,
+            createdAt: data.createdAt ?? new Date().toISOString(),
+            discordId: ref.id,
+            dirty: false,
+          };
+          // doğrudan local-store'a yazmak için düşük seviyeli yazım
+          const { promises: fs } = await import("fs");
+          const path = (await import("path")).default;
+          const file = path.join(process.cwd(), "data", "places.json");
+          const raw = await fs.readFile(file, "utf8").catch(() => "{}");
+          const parsed = JSON.parse(raw) as { places?: unknown[]; tests?: unknown[]; accounts?: any[] };
+          const storeData = {
+            places: Array.isArray(parsed.places) ? parsed.places : [],
+            tests: Array.isArray(parsed.tests) ? parsed.tests : [],
+            accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+          };
+          const existing = storeData.accounts.find((a: any) => a?.id === imported.id || a?.discordId === ref.id);
+          if (!existing) {
+            storeData.accounts.unshift(imported);
+            await fs.mkdir(path.dirname(file), { recursive: true });
+            await fs.writeFile(file, JSON.stringify(storeData, null, 2), "utf8");
+            return imported as AccountView;
+          }
+          return existing as AccountView;
+        }
+      }
+    } catch {
+      // sessiz geç
+    }
   }
-  try {
-    return await getDiscordAccount(ref.id);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export async function getCurrentAccountForTest(testId: string): Promise<AccountView | null> {
@@ -124,47 +156,17 @@ export async function createAccount(testId: string, name: string, className: str
   if (!n) throw new AppError("Ad zorunlu.");
   if (!c) throw new AppError("Sınıf zorunlu.");
 
-  if (!hasDiscordConfig()) {
-    return localCreateAccount(testId, n, c);
-  }
-
-  const data: AccountData = {
-    app: MARKER,
-    v: 1,
-    testId,
-    name: n,
-    className: c,
-    answers: {},
-    completedAt: null,
-    createdAt: new Date().toISOString(),
-  };
-  const msg = await createMessage(encodeAccount(data), []);
-  return { id: msg.id, ...data };
+  // Yerelde oluştur; Discord'a arka plan senkronu ile gönderilecek.
+  const local = await localCreateAccount(testId, n, c);
+  void syncPendingAccountsToDiscord();
+  return local;
 }
 
 export async function saveAccountAnswers(accountId: string, testId: string, placeId: string, selected: number[]) {
   const clean = cleanSelected(selected);
-
-  if (!hasDiscordConfig() || accountId.startsWith("local-")) {
-    const account = await localGetAccount(accountId);
-    if (!account || account.testId !== testId) throw new AppError("Hesap bulunamadi.", 404);
-    return localSaveAnswers(accountId, placeId, clean);
-  }
-
-  const account = await getDiscordAccount(accountId);
+  const account = await localGetAccount(accountId);
   if (!account || account.testId !== testId) throw new AppError("Hesap bulunamadi.", 404);
-  const updated: AccountData = {
-    app: MARKER,
-    v: 1,
-    testId: account.testId,
-    name: account.name,
-    className: account.className,
-    answers: { ...account.answers, [placeId]: clean },
-    completedAt: account.completedAt ?? null,
-    createdAt: account.createdAt,
-  };
-  await saveDiscordAccount(accountId, updated);
-  return { id: accountId, ...updated };
+  return localSaveAnswers(accountId, placeId, clean);
 }
 
 export async function mergeAndFinishAccount(
@@ -177,31 +179,14 @@ export async function mergeAndFinishAccount(
     if (typeof placeId === "string" && placeId) cleanedExtra[placeId] = cleanSelected(selected);
   }
 
-  if (!hasDiscordConfig() || accountId.startsWith("local-")) {
-    const account = await localGetAccount(accountId);
-    if (!account || account.testId !== testId) throw new AppError("Hesap bulunamadi.", 404);
-    for (const [placeId, selected] of Object.entries(cleanedExtra)) {
-      await localSaveAnswers(accountId, placeId, selected);
-    }
-    const done = await localCompleteAccount(accountId);
-    return done ?? { ...account, answers: { ...account.answers, ...cleanedExtra }, completedAt: new Date().toISOString() };
-  }
-
-  const account = await getDiscordAccount(accountId);
+  const account = await localGetAccount(accountId);
   if (!account || account.testId !== testId) throw new AppError("Hesap bulunamadi.", 404);
-  const merged = { ...(account.answers ?? {}), ...cleanedExtra };
-  const updated: AccountData = {
-    app: MARKER,
-    v: 1,
-    testId: account.testId,
-    name: account.name,
-    className: account.className,
-    answers: merged,
-    completedAt: new Date().toISOString(),
-    createdAt: account.createdAt,
-  };
-  await saveDiscordAccount(accountId, updated);
-  return { id: accountId, ...updated };
+  for (const [placeId, selected] of Object.entries(cleanedExtra)) {
+    await localSaveAnswers(accountId, placeId, selected);
+  }
+  const done = await localCompleteAccount(accountId);
+  void syncPendingAccountsToDiscord();
+  return done ?? { ...account, answers: { ...account.answers, ...cleanedExtra }, completedAt: new Date().toISOString() };
 }
 
 export function accountCookieName() {
@@ -243,28 +228,98 @@ export function scoreAnswers(
 }
 
 export async function listAccountsForTest(testId: string): Promise<AccountView[]> {
-  if (!hasDiscordConfig()) {
-    return localListAccountsByTest(testId);
-  }
+  // Yerel öncelikli
+  const local = await localListAccountsByTest(testId);
+  if (local.length > 0 || !hasDiscordConfig()) return local;
+
+  // Yerelde yoksa (eski kayıtlar) Discord'dan oku
   try {
     const msgs = await listBotMessages();
     const out: AccountView[] = [];
     for (const msg of msgs) {
       const data = parseAccountMessage(msg.content);
       if (!data || data.testId !== testId) continue;
-      out.push({ id: msg.id, ...data });
+      out.push({ id: msg.id, ...data, discordId: msg.id, dirty: false });
     }
     return out;
   } catch {
-    // Discord erisilemezse yerel hesaplari goster
-    return localListAccountsByTest(testId);
+    return local;
   }
 }
 
 export async function deleteAccount(accountId: string): Promise<void> {
-  if (!hasDiscordConfig() || accountId.startsWith("local-")) {
+  const account = await localGetAccount(accountId);
+  if (account) {
+    if (hasDiscordConfig() && account.discordId) {
+      try { await deleteMessage(account.discordId); } catch {}
+    }
     await localDeleteAccount(accountId);
     return;
   }
-  await deleteMessage(accountId);
+  // Eski Discord-only kayıt
+  if (hasDiscordConfig() && !accountId.startsWith("local-")) {
+    await deleteMessage(accountId);
+    return;
+  }
+  await localDeleteAccount(accountId);
 }
+
+let syncInFlight = false;
+
+export async function syncPendingAccountsToDiscord(): Promise<{ synced: number; pending: number }> {
+  if (!hasDiscordConfig()) return { synced: 0, pending: 0 };
+  if (syncInFlight) return { synced: 0, pending: 0 };
+  syncInFlight = true;
+  let synced = 0;
+  try {
+    const dirty = await localListDirtyAccounts();
+    for (const account of dirty) {
+      const data: AccountData = {
+        app: MARKER,
+        v: 1,
+        testId: account.testId,
+        name: account.name,
+        className: account.className,
+        answers: account.answers ?? {},
+        completedAt: account.completedAt ?? null,
+        createdAt: account.createdAt,
+      };
+      try {
+        if (account.discordId) {
+          await editMessage(account.discordId, encodeAccount(data), [], []);
+          await localMarkAccountSynced(account.id, account.discordId);
+        } else {
+          const msg = await createMessage(encodeAccount(data), []);
+          await localMarkAccountSynced(account.id, msg.id);
+        }
+        synced++;
+      } catch (err) {
+        // Rate limit / geçici hata: sonraki döngüde tekrar dene
+        console.error("[discord-sync] account sync failed", account.id, (err as Error).message);
+      }
+    }
+    const remaining = await localListDirtyAccounts();
+    return { synced, pending: remaining.length };
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+// 15 saniyede bir yerel -> Discord senkronu
+declare global {
+  // eslint-disable-next-line no-var
+  var __accountSyncInterval: ReturnType<typeof setInterval> | undefined;
+}
+
+export function ensureAccountSyncLoop() {
+  if (!hasDiscordConfig()) return;
+  if (globalThis.__accountSyncInterval) return;
+  globalThis.__accountSyncInterval = setInterval(() => {
+    void syncPendingAccountsToDiscord();
+  }, 15000);
+  // İlk çalıştırma
+  void syncPendingAccountsToDiscord();
+}
+
+// Modül yüklendiğinde senkron döngüsünü başlat
+ensureAccountSyncLoop();

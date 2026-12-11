@@ -27,6 +27,9 @@ export type LocalAccount = {
   answers: Record<string, number[]>;
   completedAt?: string | null;
   createdAt: string;
+  // Discord senkronu için
+  discordId?: string; // Discord mesaj ID'si (senkronlandıysa)
+  dirty?: boolean; // Discord'a henüz yazılmadı/güncellenmedi
 };
 
 type Store = { places: LocalPlace[]; tests: LocalTest[]; accounts: LocalAccount[] };
@@ -133,6 +136,7 @@ export async function localCreateAccount(testId: string, name: string, className
     answers: {},
     completedAt: null,
     createdAt: new Date().toISOString(),
+    dirty: true,
   };
   store.accounts.unshift(account);
   await writeStore(store);
@@ -156,6 +160,7 @@ export async function localSaveAnswers(accountId: string, placeId: string, selec
   store.accounts[idx] = {
     ...store.accounts[idx],
     answers: { ...store.accounts[idx].answers, [placeId]: selected },
+    dirty: true,
   };
   await writeStore(store);
   return store.accounts[idx];
@@ -165,7 +170,7 @@ export async function localCompleteAccount(accountId: string): Promise<LocalAcco
   const store = await readStore();
   const idx = store.accounts.findIndex((a) => a.id === accountId);
   if (idx === -1) return null;
-  store.accounts[idx] = { ...store.accounts[idx], completedAt: new Date().toISOString() };
+  store.accounts[idx] = { ...store.accounts[idx], completedAt: new Date().toISOString(), dirty: true };
   await writeStore(store);
   return store.accounts[idx];
 }
@@ -175,6 +180,19 @@ export async function localDeleteAccount(accountId: string): Promise<void> {
   const next = store.accounts.filter((a) => a.id !== accountId);
   if (next.length === store.accounts.length) throw new Error("Hesap bulunamadi");
   await writeStore({ ...store, accounts: next });
+}
+
+export async function localListDirtyAccounts(): Promise<LocalAccount[]> {
+  const store = await readStore();
+  return store.accounts.filter((a) => a.dirty);
+}
+
+export async function localMarkAccountSynced(accountId: string, discordId: string): Promise<void> {
+  const store = await readStore();
+  const idx = store.accounts.findIndex((a) => a.id === accountId);
+  if (idx === -1) return;
+  store.accounts[idx] = { ...store.accounts[idx], discordId, dirty: false };
+  await writeStore(store);
 }
 
 export function isLocalId(id: string) {

@@ -1,7 +1,6 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
-import { answersKey, hasBothAnswers, setPageCompleted } from "@/lib/page-progress";
 
 type TestQuestion = {
   question: string;
@@ -52,27 +51,6 @@ function writeLocalAnswers(testId: string, placeId: string, selected: number[]) 
   } catch {}
 }
 
-function readStandaloneAnswers(placeId?: string): number[] | null {
-  if (!placeId || typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(answersKey(placeId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return [0, 1].map((i) =>
-      typeof parsed[i] === "number" ? (parsed[i] as number) : -1
-    );
-  } catch {
-    return null;
-  }
-}
-
-function writeStandaloneAnswers(placeId: string, selected: number[]) {
-  try {
-    window.localStorage.setItem(answersKey(placeId), JSON.stringify(selected));
-  } catch {}
-}
-
 export default function PlaceTest({
   questions,
   testId,
@@ -92,7 +70,6 @@ export default function PlaceTest({
       typeof initialSelected?.[1] === "number" && initialSelected[1] >= 0 ? initialSelected[1] : null,
     ] as (number | null)[];
   });
-  const [checked, setChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
   const [finishing, setFinishing] = useState(false);
@@ -104,10 +81,10 @@ export default function PlaceTest({
 
   const canSave = Boolean(testId && placeId);
 
-  // Yerel onbellekten geri yukle (sayfa yenilenirse hizli doldurma)
   useEffect(() => {
-    if (!placeId) return;
-    const local = testId ? readLocalAnswers(testId)[placeId] : readStandaloneAnswers(placeId);
+    if (!testId || !placeId) return;
+    const all = readLocalAnswers(testId);
+    const local = all[placeId];
     if (!Array.isArray(local)) return;
     setAnswers((prev) => {
       const next = [...prev];
@@ -119,25 +96,9 @@ export default function PlaceTest({
   }, [testId, placeId]);
 
   async function saveAnswers(showMessage = true) {
-    if (!placeId) return;
+    if (!testId || !placeId) return;
     const selected = answers.map((a) => (typeof a === "number" ? a : -1));
-
-    if (testId) {
-      writeLocalAnswers(testId, placeId, selected);
-    } else {
-      writeStandaloneAnswers(placeId, selected);
-    }
-    setPageCompleted(placeId, hasBothAnswers(selected));
-
-    // Bağımsız sayfa: sunucu hesabı yok, cevaplar tarayıcıda saklanır.
-    if (!testId) {
-      if (showMessage) {
-        setSaveMsg("Cevaplar kaydedildi.");
-        setTimeout(() => setSaveMsg(""), 2000);
-      }
-      return;
-    }
-
+    writeLocalAnswers(testId, placeId, selected);
     if (showMessage) setSaving(true);
     try {
       const res = await fetch(`/api/tests/${testId}/answers`, {
@@ -160,7 +121,6 @@ export default function PlaceTest({
 
   function select(qIndex: number, optionIndex: number) {
     if (results) return;
-    if (checked && !canSave) return;
     setAnswers((prev) => {
       const next = [...prev];
       // Aynı seçeneğe tekrar basınca seçimi kaldır (boş bırakılabilir)
@@ -174,26 +134,21 @@ export default function PlaceTest({
 
   // Arka planda otomatik kaydet (Discord rate limit'e takılmamak için 10 sn)
   useEffect(() => {
-    if (!placeId) return;
+    if (!canSave) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       const selected = answers.map((a) => (typeof a === "number" ? a : -1));
-      if (testId) {
-        writeLocalAnswers(testId, placeId, selected);
-        fetch(`/api/tests/${testId}/answers`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ placeId, selected }),
-        }).catch(() => {});
-      } else {
-        writeStandaloneAnswers(placeId, selected);
-      }
-      setPageCompleted(placeId, hasBothAnswers(selected));
+      if (testId && placeId) writeLocalAnswers(testId, placeId, selected);
+      fetch(`/api/tests/${testId}/answers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ placeId, selected }),
+      }).catch(() => {});
     }, 10000);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [answers, placeId, testId]);
+  }, [answers, canSave, placeId, testId]);
 
   async function finishTest() {
     if (!testId || !placeId) return;
@@ -202,7 +157,6 @@ export default function PlaceTest({
     try {
       const selected = answers.map((a) => (typeof a === "number" ? a : -1));
       writeLocalAnswers(testId, placeId, selected);
-      setPageCompleted(placeId, hasBothAnswers(selected));
       const allAnswers = readLocalAnswers(testId);
       allAnswers[placeId] = selected;
 
@@ -231,24 +185,11 @@ export default function PlaceTest({
     }
   }
 
-  const allAnswered = answers.every((a) => a !== null);
-  const localScore = answers.reduce<number>((acc, answer, i) => {
-    if (answer === null) return acc;
-    return acc + (answer === questions[i].correctIndex ? 1 : 0);
-  }, 0);
-
   return (
     <section className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h2 className="text-sm font-medium uppercase tracking-[0.16em] text-neutral-400">Test</h2>
-          <p className="mt-2 text-sm text-neutral-500">2 soruyu cevaplayın. Seçimi kaldırmak için işaretli şıkkın üzerine tekrar basın.</p>
-        </div>
-        {!canSave && checked && (
-          <p className="text-sm text-neutral-200">
-            Sonuç: <span className="font-semibold text-white">{localScore}/2</span>
-          </p>
-        )}
+      <div>
+        <h2 className="text-sm font-medium uppercase tracking-[0.16em] text-neutral-400">Test</h2>
+        <p className="mt-2 text-sm text-neutral-500">2 soruyu cevaplayın. Seçimi kaldırmak için işaretli şıkkın üzerine tekrar basın.</p>
       </div>
 
       <div className="mt-6 space-y-6">
@@ -260,22 +201,15 @@ export default function PlaceTest({
             <div className="space-y-2">
               {q.options.map((opt, oIndex) => {
                 const selected = answers[qIndex] === oIndex;
-                const isCorrect = q.correctIndex === oIndex;
-                const showCorrect = !canSave && checked && isCorrect;
-                const showWrong = !canSave && checked && selected && !isCorrect;
                 return (
                   <button
                     key={oIndex}
                     type="button"
                     onClick={() => select(qIndex, oIndex)}
                     className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition ${
-                      showCorrect
-                        ? "border-emerald-700 bg-emerald-950/30 text-emerald-100"
-                        : showWrong
-                          ? "border-red-800 bg-red-950/20 text-red-100"
-                          : selected
-                            ? "border-neutral-500 bg-neutral-800 text-neutral-100"
-                            : "border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700"
+                      selected
+                        ? "border-neutral-500 bg-neutral-800 text-neutral-100"
+                        : "border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700"
                     }`}
                   >
                     <span className="w-5 text-xs text-neutral-500">{String.fromCharCode(65 + oIndex)}</span>
@@ -289,23 +223,16 @@ export default function PlaceTest({
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setChecked(true)}
-          disabled={!allAnswered || checked}
-          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
-        >
-          Kontrol et
-        </button>
-
-        <button
-          type="button"
-          onClick={() => saveAnswers(true)}
-          disabled={saving || !placeId}
-          className="rounded-lg bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-900 hover:bg-white disabled:opacity-40"
-        >
-          {saving ? "Kaydediliyor..." : "Cevabı kaydet"}
-        </button>
+        {canSave && (
+          <button
+            type="button"
+            onClick={() => saveAnswers(true)}
+            disabled={saving}
+            className="rounded-lg bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-900 hover:bg-white disabled:opacity-40"
+          >
+            {saving ? "Kaydediliyor..." : "Cevabı kaydet"}
+          </button>
+        )}
 
         {showFinish && canSave && (
           <button
@@ -415,4 +342,3 @@ export default function PlaceTest({
     </section>
   );
 }
-

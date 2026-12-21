@@ -2,11 +2,14 @@
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { getEmbedUrl } from "@/lib/media";
-import { getPlace } from "@/lib/place-service";
+import { getPlace, listPlaces } from "@/lib/place-service";
 import { getTest, getTestByVenueId } from "@/lib/test-service";
 import { getCurrentAccountForTest } from "@/lib/account-service";
+import { hasBothAnswers } from "@/lib/page-progress";
 import PlaceTest from "@/components/PlaceTest";
 import TestAccountGate from "@/components/TestAccountGate";
+import TestProgress from "@/components/TestProgress";
+import PageDoneBadge from "@/components/PageDoneBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -40,29 +43,52 @@ export default async function VisitorPage({ params, searchParams }: Props) {
   const test = testId ? await getTest(testId) : await getTestByVenueId(id);
   const venueIds = test?.venueIds ?? [];
   const index = test ? venueIds.indexOf(id) : -1;
-  const total = venueIds.length;
 
   const account = test && index >= 0 ? await getCurrentAccountForTest(test.id) : null;
   if (test && index >= 0 && !account) {
     return <TestAccountGate testId={test.id} testName={test.name} />;
   }
 
+  const completedIds = test
+    ? venueIds.filter((venueId) => hasBothAnswers(account?.answers?.[venueId]))
+    : [];
+
+  let pages: { id: string; name: string }[] = [];
+  if (test && venueIds.length > 0) {
+    const all = await listPlaces();
+    const byId = new Map(all.map((p) => [p.id, p.name]));
+    pages = venueIds.map((venueId) => ({
+      id: venueId,
+      name: byId.get(venueId) ?? venueId,
+    }));
+  }
+
   return (
     <main className="min-h-screen bg-[#0f0f10] text-neutral-200">
       <div className="mx-auto max-w-3xl px-6 py-16 md:py-24">
         {test && index >= 0 && (
-          <div className="mb-8 rounded-2xl border border-neutral-800 bg-neutral-900 p-4">
-            <p className="text-[11px] uppercase tracking-[0.16em] text-neutral-500">{test.name}</p>
-            <p className="mt-1 text-sm text-neutral-300">
-              Sayfa {index + 1} / {total}
-            </p>
+          <div className="mb-8">
+            <TestProgress
+              testId={test.id}
+              testName={test.name}
+              pages={pages}
+              currentId={id}
+              serverCompletedIds={completedIds}
+            />
           </div>
         )}
 
-        <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Sayfa</p>
-        <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-100 md:text-5xl">
-          {d.name}
-        </h1>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Sayfa</p>
+            <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-100 md:text-5xl">
+              {d.name}
+            </h1>
+          </div>
+          <div className="pt-1">
+            <PageDoneBadge placeId={id} serverDone={completedIds.includes(id)} />
+          </div>
+        </div>
         {d.summary && <p className="mt-4 text-base leading-relaxed text-neutral-400">{d.summary}</p>}
 
         {heroImage && (

@@ -23,7 +23,7 @@ export type OutgoingFile = { filename: string; type: string; data: Buffer };
 
 let nextDiscordAt = 0;
 let discordQueue: Promise<void> = Promise.resolve();
-const MIN_DISCORD_GAP_MS = 1500;
+const MIN_DISCORD_GAP_MS = 350;
 
 async function waitDiscordTurn() {
   const run = discordQueue.then(async () => {
@@ -83,7 +83,13 @@ export async function fetchMessage(messageId: string): Promise<DiscordMessage | 
 }
 
 // Kanaldaki botun kendi mesajlarını sayfalayarak toplar
+let botMessagesCache: { at: number; max: number; items: DiscordMessage[] } | null = null;
+const BOT_MESSAGES_TTL_MS = 30_000;
+
 export async function listBotMessages(max = 500): Promise<DiscordMessage[]> {
+  if (botMessagesCache && Date.now() - botMessagesCache.at < BOT_MESSAGES_TTL_MS && botMessagesCache.max >= max) {
+    return botMessagesCache.items;
+  }
   const { channelId } = getConfig();
   const botId = await getBotUserId();
   const out: DiscordMessage[] = [];
@@ -103,6 +109,7 @@ export async function listBotMessages(max = 500): Promise<DiscordMessage[]> {
     before = batch[batch.length - 1].id;
     if (batch.length < 100) break;
   }
+  botMessagesCache = { at: Date.now(), max, items: out };
   return out;
 }
 
@@ -132,6 +139,7 @@ export async function createMessage(content: string, files: OutgoingFile[]): Pro
     body: buildForm(content, [], files),
   });
   await ensureOk(res, "mesaj gönderme");
+  botMessagesCache = null;
   return (await res.json()) as DiscordMessage;
 }
 
@@ -147,6 +155,7 @@ export async function editMessage(
     body: buildForm(content, keepIds, files),
   });
   await ensureOk(res, "mesaj güncelleme");
+  botMessagesCache = null;
   return (await res.json()) as DiscordMessage;
 }
 
@@ -154,4 +163,5 @@ export async function deleteMessage(messageId: string): Promise<void> {
   const { channelId } = getConfig();
   const res = await request(`/channels/${channelId}/messages/${messageId}`, { method: "DELETE" });
   if (res.status !== 404) await ensureOk(res, "mesaj silme");
+  botMessagesCache = null;
 }

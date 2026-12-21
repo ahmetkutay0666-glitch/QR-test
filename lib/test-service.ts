@@ -1,11 +1,10 @@
 ﻿import { hasDiscordConfig } from "./config";
-import { createMessage, deleteMessage, editMessage, listBotMessages } from "./discord";
+import { createMessage, deleteMessage, editMessage, fetchMessage, listBotMessages } from "./discord";
 import { AppError } from "./errors";
 import {
   localCreateTest,
   localDeleteTest,
   localGetTest,
-  localGetTestByVenueId,
   localListTests,
   type LocalTest,
 } from "./local-store";
@@ -22,6 +21,9 @@ type TestData = {
 };
 
 export type TestView = LocalTest;
+
+let testsCache: { at: number; items: TestView[] } | null = null;
+const TESTS_TTL_MS = 30_000;
 
 function encodeTest(data: TestData): string {
   const header = `${HEADER}${data.name}`;
@@ -49,6 +51,7 @@ function parseTestMessage(content: string): TestData | null {
 }
 
 async function listDiscordTests(): Promise<TestView[]> {
+  if (testsCache && Date.now() - testsCache.at < TESTS_TTL_MS) return testsCache.items;
   const msgs = await listBotMessages();
   const out: TestView[] = [];
   for (const msg of msgs) {
@@ -56,12 +59,26 @@ async function listDiscordTests(): Promise<TestView[]> {
     if (!data) continue;
     out.push({ id: msg.id, name: data.name, venueIds: data.venueIds, createdAt: data.createdAt });
   }
+  testsCache = { at: Date.now(), items: out };
   return out;
 }
 
 async function getDiscordTest(id: string): Promise<TestView | null> {
-  const tests = await listDiscordTests();
-  return tests.find((t) => t.id === id) ?? null;
+  // Önce cache
+  if (testsCache && Date.now() - testsCache.at < TESTS_TTL_MS) {
+    const found = testsCache.items.find((t) => t.id === id);
+    if (found) return found;
+  }
+  try {
+    const msg = await fetchMessage(id);
+    if (!msg) return null;
+    const data = parseTestMessage(msg.content);
+    if (!data) return null;
+    return { id: msg.id, name: data.name, venueIds: data.venueIds, createdAt: data.createdAt };
+  } catch {
+    const tests = await listDiscordTests();
+    return tests.find((t) => t.id === id) ?? null;
+  }
 }
 
 export async function listTests(): Promise<TestView[]> {
@@ -80,11 +97,7 @@ export async function getTest(id: string): Promise<TestView | null> {
   const local = await localGetTest(id);
   if (local) return local;
   if (!hasDiscordConfig() || id.startsWith("local-")) return null;
-  try {
-    return await getDiscordTest(id);
-  } catch {
-    return null;
-  }
+  return await getDiscordTest(id);
 }
 
 export async function getTestByVenueId(venueId: string): Promise<TestView | null> {
@@ -113,6 +126,7 @@ export async function createTest(name: string, venueIds: string[]): Promise<stri
 
   const data: TestData = { app: MARKER, v: 1, name: cleanName, venueIds: ids, createdAt: new Date().toISOString() };
   const msg = await createMessage(encodeTest(data), []);
+  testsCache = null;
   return msg.id;
 }
 
@@ -126,4 +140,5 @@ export async function deleteTest(id: string): Promise<void> {
   const existing = await getDiscordTest(id);
   if (!existing) throw new AppError("Test bulunamadi", 404);
   await deleteMessage(id);
+  testsCache = null;
 }

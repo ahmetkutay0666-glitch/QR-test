@@ -49,6 +49,9 @@ export type PlaceView = {
 
 const MESSAGE_ID = /^\d{5,25}$/;
 
+const placeCache = new Map<string, { at: number; value: PlaceView | null }>();
+const PLACE_TTL_MS = 30_000;
+
 async function readData(msg: DiscordMessage): Promise<PlaceData | null> {
   const file = msg.attachments.find((a) => a.filename === "data.json");
   if (file) {
@@ -91,17 +94,29 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
     return localToView(local);
   }
 
+  const cached = placeCache.get(id);
+  if (cached && Date.now() - cached.at < PLACE_TTL_MS) return cached.value;
+
   if (!MESSAGE_ID.test(id)) return null;
   const msg = await fetchMessage(id);
-  if (!msg) return null;
-  if (msg.author.id !== (await getBotUserId())) return null;
+  if (!msg) {
+    placeCache.set(id, { at: Date.now(), value: null });
+    return null;
+  }
+  if (msg.author.id !== (await getBotUserId())) {
+    placeCache.set(id, { at: Date.now(), value: null });
+    return null;
+  }
 
   const data = await readData(msg);
-  if (!data) return null;
+  if (!data) {
+    placeCache.set(id, { at: Date.now(), value: null });
+    return null;
+  }
   const safeData = ensureAccessKey(data);
 
   const media = msg.attachments.map(toMedia).filter((m): m is Media => m !== null);
-  return {
+  const view: PlaceView = {
     id,
     data: safeData,
     message: msg,
@@ -110,6 +125,8 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
     video: media.find((m) => m.role === "video") ?? null,
     logo: media.find((m) => m.role === "logo") ?? null,
   };
+  placeCache.set(id, { at: Date.now(), value: view });
+  return view;
 }
 
 export async function listPlaces(): Promise<{ id: string; name: string }[]> {
@@ -210,12 +227,14 @@ export async function updatePlace(
   }
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
-  return writePlace({
+  const result = await writePlace({
     data: { ...place.data, ...fields },
     current: place.message,
     removeIds,
     files,
   });
+  placeCache.delete(id);
+  return result;
 }
 
 export async function updateQr(
@@ -233,12 +252,14 @@ export async function updateQr(
   if (!place) throw new NotFoundError();
 
   const removeIds = removeLogo && place.logo ? [place.logo.id] : [];
-  return writePlace({
+  const result = await writePlace({
     data: { ...place.data, qr },
     current: place.message,
     removeIds,
     files: logo ? [logo] : [],
   });
+  placeCache.delete(id);
+  return result;
 }
 
 export async function deletePlace(id: string): Promise<void> {
@@ -251,4 +272,5 @@ export async function deletePlace(id: string): Promise<void> {
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
   await deleteMessage(id);
+  placeCache.delete(id);
 }

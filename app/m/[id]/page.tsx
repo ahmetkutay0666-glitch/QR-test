@@ -1,15 +1,13 @@
 ﻿import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { getEmbedUrl } from "@/lib/media";
-import { getPlace, listPlaces } from "@/lib/place-service";
+import { getPlace } from "@/lib/place-service";
 import { getTest, getTestByVenueId } from "@/lib/test-service";
 import { getCurrentAccountForTest } from "@/lib/account-service";
-import { hasBothAnswers } from "@/lib/page-progress";
 import PlaceTest from "@/components/PlaceTest";
 import TestAccountGate from "@/components/TestAccountGate";
-import TestProgress from "@/components/TestProgress";
-import PageDoneBadge from "@/components/PageDoneBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -43,52 +41,77 @@ export default async function VisitorPage({ params, searchParams }: Props) {
   const test = testId ? await getTest(testId) : await getTestByVenueId(id);
   const venueIds = test?.venueIds ?? [];
   const index = test ? venueIds.indexOf(id) : -1;
+  const total = venueIds.length;
 
   const account = test && index >= 0 ? await getCurrentAccountForTest(test.id) : null;
   if (test && index >= 0 && !account) {
     return <TestAccountGate testId={test.id} testName={test.name} />;
   }
 
-  const completedIds = test
-    ? venueIds.filter((venueId) => hasBothAnswers(account?.answers?.[venueId]))
+  const testVenues = test
+    ? (await Promise.all(venueIds.map((vid) => getPlace(vid)))).map((p, i) => ({
+        id: venueIds[i],
+        name: p?.data.name ?? `Sayfa ${i + 1}`,
+      }))
     : [];
 
-  let pages: { id: string; name: string }[] = [];
-  if (test && venueIds.length > 0) {
-    const all = await listPlaces();
-    const byId = new Map(all.map((p) => [p.id, p.name]));
-    pages = venueIds.map((venueId) => ({
-      id: venueId,
-      name: byId.get(venueId) ?? venueId,
-    }));
+  function isCompleted(venueId: string) {
+    const selected = account?.answers?.[venueId];
+    if (!Array.isArray(selected)) return false;
+    return selected.slice(0, 2).every((v) => typeof v === "number" && v >= 0);
   }
 
   return (
     <main className="min-h-screen bg-[#0f0f10] text-neutral-200">
       <div className="mx-auto max-w-3xl px-6 py-16 md:py-24">
         {test && index >= 0 && (
-          <div className="mb-8">
-            <TestProgress
-              testId={test.id}
-              testName={test.name}
-              pages={pages}
-              currentId={id}
-              serverCompletedIds={completedIds}
-            />
+          <div className="mb-8 rounded-2xl border border-neutral-800 bg-neutral-900 p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-neutral-500">{test.name}</p>
+                <p className="mt-1 text-sm text-neutral-300">
+                  Sayfa {index + 1} / {total}
+                </p>
+              </div>
+              <p className="text-xs text-neutral-500">{testVenues.filter((v) => isCompleted(v.id)).length}/{total} tamamlandı</p>
+            </div>
+
+            {testVenues.length > 0 && (
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {testVenues.map((v, i) => {
+                  const done = isCompleted(v.id);
+                  const active = v.id === id;
+                  return (
+                    <Link
+                      key={v.id}
+                      href={`/m/${v.id}?test=${test.id}`}
+                      className={`relative rounded-lg border px-3 py-2 pr-8 text-sm transition ${
+                        active
+                          ? "border-neutral-500 bg-neutral-800 text-neutral-100"
+                          : "border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700"
+                      }`}
+                    >
+                      <span className="block truncate">
+                        <span className="text-neutral-500 mr-1">{i + 1}.</span>
+                        {v.name}
+                      </span>
+                      {done && (
+                        <span className="absolute right-2 top-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600/20 text-[11px] text-emerald-400">
+                          ✓
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Sayfa</p>
-            <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-100 md:text-5xl">
-              {d.name}
-            </h1>
-          </div>
-          <div className="pt-1">
-            <PageDoneBadge placeId={id} serverDone={completedIds.includes(id)} />
-          </div>
-        </div>
+        <p className="text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">Sayfa</p>
+        <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-100 md:text-5xl">
+          {d.name}
+        </h1>
         {d.summary && <p className="mt-4 text-base leading-relaxed text-neutral-400">{d.summary}</p>}
 
         {heroImage && (
@@ -174,4 +197,3 @@ export default async function VisitorPage({ params, searchParams }: Props) {
     </main>
   );
 }
-

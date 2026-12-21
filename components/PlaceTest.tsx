@@ -304,7 +304,7 @@ export default function PlaceTest({
           disabled={saving || !placeId}
           className="rounded-lg bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-900 hover:bg-white disabled:opacity-40"
         >
-          {saving ? "Kaydediliyor..." : "Cevapları kaydet"}
+          {saving ? "Kaydediliyor..." : "Cevabı kaydet"}
         </button>
 
         {showFinish && canSave && (
@@ -415,3 +415,4 @@ export default function PlaceTest({
     </section>
   );
 }
+

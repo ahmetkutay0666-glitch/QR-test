@@ -97,12 +97,20 @@ export async function getTest(id: string): Promise<TestView | null> {
   const local = await localGetTest(id);
   if (local) return local;
   if (!hasDiscordConfig() || id.startsWith("local-")) return null;
-  return await getDiscordTest(id);
+  try {
+    return await getDiscordTest(id);
+  } catch {
+    return null;
+  }
 }
 
 export async function getTestByVenueId(venueId: string): Promise<TestView | null> {
-  const tests = await listTests();
-  return tests.find((t) => t.venueIds.includes(venueId)) ?? null;
+  try {
+    const tests = await listTests();
+    return tests.find((t) => t.venueIds.includes(venueId)) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function createTest(name: string, venueIds: string[]): Promise<string> {

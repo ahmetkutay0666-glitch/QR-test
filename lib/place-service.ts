@@ -98,35 +98,42 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
   if (cached && Date.now() - cached.at < PLACE_TTL_MS) return cached.value;
 
   if (!MESSAGE_ID.test(id)) return null;
-  const msg = await fetchMessage(id);
-  if (!msg) {
-    placeCache.set(id, { at: Date.now(), value: null });
-    return null;
-  }
-  if (msg.author.id !== (await getBotUserId())) {
-    placeCache.set(id, { at: Date.now(), value: null });
-    return null;
-  }
+  try {
+    const msg = await fetchMessage(id);
+    if (!msg) {
+      placeCache.set(id, { at: Date.now(), value: null });
+      return null;
+    }
+    if (msg.author.id !== (await getBotUserId())) {
+      placeCache.set(id, { at: Date.now(), value: null });
+      return null;
+    }
 
-  const data = await readData(msg);
-  if (!data) {
-    placeCache.set(id, { at: Date.now(), value: null });
+    const data = await readData(msg);
+    if (!data) {
+      placeCache.set(id, { at: Date.now(), value: null });
+      return null;
+    }
+    const safeData = ensureAccessKey(data);
+
+    const media = msg.attachments.map(toMedia).filter((m): m is Media => m !== null);
+    const view: PlaceView = {
+      id,
+      data: safeData,
+      message: msg,
+      images: media.filter((m) => m.role === "image"),
+      audio: media.find((m) => m.role === "audio") ?? null,
+      video: media.find((m) => m.role === "video") ?? null,
+      logo: media.find((m) => m.role === "logo") ?? null,
+    };
+    placeCache.set(id, { at: Date.now(), value: view });
+    return view;
+  } catch (err) {
+    console.error("[getPlace] discord fetch failed", id, (err as Error).message);
+    // stale cache varsa onu kullan
+    if (cached) return cached.value;
     return null;
   }
-  const safeData = ensureAccessKey(data);
-
-  const media = msg.attachments.map(toMedia).filter((m): m is Media => m !== null);
-  const view: PlaceView = {
-    id,
-    data: safeData,
-    message: msg,
-    images: media.filter((m) => m.role === "image"),
-    audio: media.find((m) => m.role === "audio") ?? null,
-    video: media.find((m) => m.role === "video") ?? null,
-    logo: media.find((m) => m.role === "logo") ?? null,
-  };
-  placeCache.set(id, { at: Date.now(), value: view });
-  return view;
 }
 
 export async function listPlaces(): Promise<{ id: string; name: string }[]> {

@@ -16,12 +16,16 @@ export async function POST(req: Request, { params }: Props) {
     const account = await createAccount(id, body.name ?? "", body.className ?? "");
 
     const store = await cookies();
-    store.set(accountCookieName(), JSON.stringify({ id: account.id, testId: account.testId }), {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 30,
-    });
+    store.set(
+      accountCookieName(),
+      JSON.stringify({ id: account.id, testId: account.testId, name: account.name, className: account.className }),
+      {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+      }
+    );
 
     return NextResponse.json({ ok: true, account: { id: account.id, name: account.name, className: account.className } });
   } catch (err) {

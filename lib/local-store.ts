@@ -195,6 +195,54 @@ export async function localMarkAccountSynced(accountId: string, discordId: strin
   await writeStore(store);
 }
 
+export async function localFindAccountByIdentity(testId: string, name: string, className: string): Promise<LocalAccount | null> {
+  const store = await readStore();
+  const n = name.trim().toLocaleLowerCase("tr");
+  const c = className.trim().toLocaleLowerCase("tr");
+  return (
+    store.accounts.find(
+      (a) =>
+        a.testId === testId &&
+        a.name.trim().toLocaleLowerCase("tr") === n &&
+        a.className.trim().toLocaleLowerCase("tr") === c
+    ) ?? null
+  );
+}
+
+export async function localRestoreAccount(input: {
+  id: string;
+  testId: string;
+  name: string;
+  className: string;
+  discordId?: string;
+}): Promise<LocalAccount> {
+  const store = await readStore();
+  const existing =
+    store.accounts.find((a) => a.id === input.id) ||
+    store.accounts.find(
+      (a) =>
+        a.testId === input.testId &&
+        a.name.trim().toLocaleLowerCase("tr") === input.name.trim().toLocaleLowerCase("tr") &&
+        a.className.trim().toLocaleLowerCase("tr") === input.className.trim().toLocaleLowerCase("tr")
+    );
+  if (existing) return existing;
+
+  const account: LocalAccount = {
+    id: input.id,
+    testId: input.testId,
+    name: input.name,
+    className: input.className,
+    answers: {},
+    completedAt: null,
+    createdAt: new Date().toISOString(),
+    discordId: input.discordId,
+    dirty: true,
+  };
+  store.accounts.unshift(account);
+  await writeStore(store);
+  return account;
+}
+
 export function isLocalId(id: string) {
   return id.startsWith("local-");
 }

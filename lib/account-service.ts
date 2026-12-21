@@ -6,10 +6,12 @@ import {
   localCompleteAccount,
   localCreateAccount,
   localDeleteAccount,
+  localFindAccountByIdentity,
   localGetAccount,
   localListAccountsByTest,
   localListDirtyAccounts,
   localMarkAccountSynced,
+  localRestoreAccount,
   localSaveAnswers,
 } from "./local-store";
 
@@ -40,11 +42,18 @@ type AccountData = {
   createdAt: string;
 };
 
-function parseCookie(raw: string | undefined): { id: string; testId: string } | null {
+function parseCookie(raw: string | undefined): { id: string; testId: string; name?: string; className?: string } | null {
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as { id?: string; testId?: string };
-    if (typeof v?.id === "string" && typeof v?.testId === "string") return { id: v.id, testId: v.testId };
+    const v = JSON.parse(raw) as { id?: string; testId?: string; name?: string; className?: string };
+    if (typeof v?.id === "string" && typeof v?.testId === "string") {
+      return {
+        id: v.id,
+        testId: v.testId,
+        name: typeof v.name === "string" ? v.name : undefined,
+        className: typeof v.className === "string" ? v.className : undefined,
+      };
+    }
   } catch {}
   return null;
 }
@@ -94,47 +103,38 @@ export async function getCurrentAccount(): Promise<AccountView | null> {
   const store = await cookies();
   const ref = parseCookie(store.get(COOKIE)?.value);
   if (!ref) return null;
-  // Yerel öncelikli (rate limit önlemi).
+
+  // 1) Yerel kayıt (normal durum)
   const local = await localGetAccount(ref.id);
   if (local) return local;
 
-  // Eski Discord-only oturumları yerel depoya aktar (tek seferlik)
+  // 2) Aynı cihazdaki cookie'den kimlik bilgisi varsa kaydı geri yükle (Render restart / local kayıp)
+  if (ref.name && ref.className) {
+    const byIdentity = await localFindAccountByIdentity(ref.testId, ref.name, ref.className);
+    if (byIdentity) return byIdentity;
+
+    return await localRestoreAccount({
+      id: ref.id,
+      testId: ref.testId,
+      name: ref.name,
+      className: ref.className,
+    });
+  }
+
+  // 3) Eski Discord-only oturumları yerel depoya aktar (tek seferlik)
   if (hasDiscordConfig() && !ref.id.startsWith("local-")) {
     try {
       const msg = await fetchMessage(ref.id);
       if (msg) {
         const data = parseAccountMessage(msg.content);
         if (data && data.testId === ref.testId) {
-          const imported = {
-            id: ref.id, // eski cookie id'sini koru
+          return await localRestoreAccount({
+            id: ref.id,
             testId: data.testId,
             name: data.name,
             className: data.className,
-            answers: data.answers ?? {},
-            completedAt: data.completedAt ?? null,
-            createdAt: data.createdAt ?? new Date().toISOString(),
             discordId: ref.id,
-            dirty: false,
-          };
-          // doğrudan local-store'a yazmak için düşük seviyeli yazım
-          const { promises: fs } = await import("fs");
-          const path = (await import("path")).default;
-          const file = path.join(process.cwd(), "data", "places.json");
-          const raw = await fs.readFile(file, "utf8").catch(() => "{}");
-          const parsed = JSON.parse(raw) as { places?: unknown[]; tests?: unknown[]; accounts?: any[] };
-          const storeData = {
-            places: Array.isArray(parsed.places) ? parsed.places : [],
-            tests: Array.isArray(parsed.tests) ? parsed.tests : [],
-            accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-          };
-          const existing = storeData.accounts.find((a: any) => a?.id === imported.id || a?.discordId === ref.id);
-          if (!existing) {
-            storeData.accounts.unshift(imported);
-            await fs.mkdir(path.dirname(file), { recursive: true });
-            await fs.writeFile(file, JSON.stringify(storeData, null, 2), "utf8");
-            return imported as AccountView;
-          }
-          return existing as AccountView;
+          });
         }
       }
     } catch {

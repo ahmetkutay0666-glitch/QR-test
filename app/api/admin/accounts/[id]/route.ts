@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { deleteAccount } from "@/lib/account-service";
 
@@ -12,7 +12,7 @@ export async function DELETE(_req: Request, { params }: Props) {
     const { id } = await params;
     await deleteAccount(id);
     return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: (err as Error).message || "Silinemedi" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Silinemedi" }, { status: 500 });
   }
 }

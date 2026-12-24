@@ -123,6 +123,10 @@ export async function listBotMessages(max = 500): Promise<DiscordMessage[]> {
 }
 
 // Önbellekteki mesaj snapshot'ından tek mesajı okur (ek Discord isteği yok)
+export function invalidateBotMessagesCache() {
+  botMessagesCache = null;
+}
+
 export async function getCachedBotMessage(messageId: string): Promise<DiscordMessage | null> {
   try {
     const msgs = await listBotMessages();

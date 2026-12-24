@@ -1,13 +1,22 @@
 ﻿import { cookies } from "next/headers";
 import { hasDiscordConfig } from "./config";
-import { createMessage, deleteMessage, editMessage, fetchMessage, listBotMessages } from "./discord";
+import {
+  createMessage,
+  deleteMessage,
+  editMessage,
+  fetchMessage,
+  invalidateBotMessagesCache,
+  listBotMessages,
+} from "./discord";
 import { AppError } from "./errors";
 import {
+  localAddDeletedAccount,
   localCompleteAccount,
   localCreateAccount,
   localDeleteAccount,
   localFindAccountByIdentity,
   localGetAccount,
+  localIsAccountDeleted,
   localListAccountsByTest,
   localListDirtyAccounts,
   localMarkAccountSynced,
@@ -99,26 +108,70 @@ function cleanSelected(selected: unknown): number[] {
   });
 }
 
+function sameIdentity(
+  a: { name: string; className: string },
+  b: { name?: string; className?: string }
+): boolean {
+  if (!b.name || !b.className) return false;
+  return (
+    a.name.trim().toLocaleLowerCase("tr") === b.name.trim().toLocaleLowerCase("tr") &&
+    a.className.trim().toLocaleLowerCase("tr") === b.className.trim().toLocaleLowerCase("tr")
+  );
+}
+
 export async function getCurrentAccount(): Promise<AccountView | null> {
   const store = await cookies();
   const ref = parseCookie(store.get(COOKIE)?.value);
   if (!ref) return null;
 
+  // 0) Silinmiş hesaplar cookie/yerel kopyadan geri dirilmesin
+  if (await localIsAccountDeleted(ref)) return null;
+
   // 1) Yerel kayıt (normal durum)
   const local = await localGetAccount(ref.id);
-  if (local) return local;
+  if (local) {
+    if (local.testId !== ref.testId) return null;
+    // Discord mesajı elle silindiyse yerel kopyayı da geçersiz kıl
+    if (hasDiscordConfig() && local.discordId) {
+      try {
+        const msg = await fetchMessage(local.discordId);
+        if (!msg) {
+          await localDeleteAccount(local.id);
+          invalidateBotMessagesCache();
+          return null;
+        }
+      } catch {
+        // Discord geçici erişilemezse yerel kaydı koru (yanlış silme yapma)
+      }
+    }
+    return local;
+  }
 
-  // 2) Aynı cihazdaki cookie'den kimlik bilgisi varsa kaydı geri yükle (Render restart / local kayıp)
+  // 2) Render restart / yerel kayıp: yalnızca Discord'da hâlâ varsa geri yükle
   if (ref.name && ref.className) {
-    const byIdentity = await localFindAccountByIdentity(ref.testId, ref.name, ref.className);
-    if (byIdentity) return byIdentity;
-
-    return await localRestoreAccount({
-      id: ref.id,
-      testId: ref.testId,
-      name: ref.name,
-      className: ref.className,
-    });
+    if (await localIsAccountDeleted(ref, true)) return null;
+    if (!hasDiscordConfig()) {
+      return await localFindAccountByIdentity(ref.testId, ref.name, ref.className);
+    }
+    try {
+      const msgs = await listBotMessages();
+      for (const msg of msgs) {
+        const data = parseAccountMessage(msg.content);
+        if (!data || data.testId !== ref.testId || !sameIdentity(data, ref)) continue;
+        return await localRestoreAccount({
+          id: ref.id,
+          testId: data.testId,
+          name: data.name,
+          className: data.className,
+          discordId: msg.id,
+          answers: data.answers,
+          completedAt: data.completedAt,
+        });
+      }
+    } catch {
+      // Discord erişilemezse yeni/boş hesap üretme; kullanıcıdan tekrar bilgi iste
+    }
+    return null;
   }
 
   // 3) Eski Discord-only oturumları yerel depoya aktar (tek seferlik)
@@ -134,6 +187,8 @@ export async function getCurrentAccount(): Promise<AccountView | null> {
             name: data.name,
             className: data.className,
             discordId: ref.id,
+            answers: data.answers,
+            completedAt: data.completedAt,
           });
         }
       }
@@ -225,7 +280,24 @@ export function scoreAnswers(
   return { score: correct * 30 + wrong * -10, correct, wrong, blank };
 }
 
+// Discord'dan elle silinen hesapların yerel kopyasını da temizler
+async function pruneDeletedLocalAccounts(testId: string): Promise<void> {
+  if (!hasDiscordConfig()) return;
+  const synced = (await localListAccountsByTest(testId)).filter((a) => a.discordId && !a.dirty);
+  if (synced.length === 0) return;
+  try {
+    const ids = new Set((await listBotMessages()).map((m) => m.id));
+    for (const a of synced) {
+      if (!ids.has(a.discordId!)) await localDeleteAccount(a.id);
+    }
+  } catch {
+    // Discord erişilemezse yerel kayıtlar korunur
+  }
+}
+
 export async function listAccountsForTest(testId: string): Promise<AccountView[]> {
+  await pruneDeletedLocalAccounts(testId);
+
   // Yerel öncelikli
   const local = await localListAccountsByTest(testId);
   if (local.length > 0 || !hasDiscordConfig()) return local;
@@ -251,12 +323,26 @@ export async function deleteAccount(accountId: string): Promise<void> {
     if (hasDiscordConfig() && account.discordId) {
       try { await deleteMessage(account.discordId); } catch {}
     }
+    // Yerel silme kimliği "silindi" olarak işaretler; cookie'den geri oluşmaz
     await localDeleteAccount(accountId);
     return;
   }
   // Eski Discord-only kayıt
   if (hasDiscordConfig() && !accountId.startsWith("local-")) {
+    let testId = "";
+    let name = "";
+    let className = "";
+    try {
+      const msg = await fetchMessage(accountId);
+      const data = msg ? parseAccountMessage(msg.content) : null;
+      if (data) {
+        testId = data.testId;
+        name = data.name;
+        className = data.className;
+      }
+    } catch {}
     await deleteMessage(accountId);
+    await localAddDeletedAccount({ id: accountId, testId, name, className });
     return;
   }
   await localDeleteAccount(accountId);

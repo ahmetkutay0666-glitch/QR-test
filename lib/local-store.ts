@@ -32,7 +32,20 @@ export type LocalAccount = {
   dirty?: boolean; // Discord'a henüz yazılmadı/güncellenmedi
 };
 
-type Store = { places: LocalPlace[]; tests: LocalTest[]; accounts: LocalAccount[] };
+export type DeletedAccount = {
+  id: string;
+  testId: string;
+  name: string;
+  className: string;
+  deletedAt: string;
+};
+
+type Store = {
+  places: LocalPlace[];
+  tests: LocalTest[];
+  accounts: LocalAccount[];
+  deleted?: DeletedAccount[];
+};
 
 const FILE = path.join(process.cwd(), "data", "places.json");
 
@@ -44,11 +57,12 @@ async function readStore(): Promise<Store> {
       places: Array.isArray(parsed.places) ? (parsed.places as LocalPlace[]) : [],
       tests: Array.isArray(parsed.tests) ? (parsed.tests as LocalTest[]) : [],
       accounts: Array.isArray(parsed.accounts) ? (parsed.accounts as LocalAccount[]) : [],
+      deleted: Array.isArray(parsed.deleted) ? (parsed.deleted as DeletedAccount[]) : [],
     };
   } catch {
     // fall through
   }
-  return { places: [], tests: [], accounts: [] };
+  return { places: [], tests: [], accounts: [], deleted: [] };
 }
 
 async function writeStore(store: Store) {
@@ -175,11 +189,72 @@ export async function localCompleteAccount(accountId: string): Promise<LocalAcco
   return store.accounts[idx];
 }
 
+function sameText(a: string, b: string) {
+  return a.trim().toLocaleLowerCase("tr") === b.trim().toLocaleLowerCase("tr");
+}
+
+function pushTombstone(deleted: DeletedAccount[] | undefined, entry: DeletedAccount): DeletedAccount[] {
+  const list = Array.isArray(deleted) ? deleted : [];
+  const exists = list.some(
+    (d) =>
+      d.id === entry.id ||
+      (d.testId === entry.testId && sameText(d.name, entry.name) && sameText(d.className, entry.className))
+  );
+  if (exists) return list;
+  return [entry, ...list].slice(0, 500);
+}
+
+// Silinen hesapların kimliğini saklar; cookie/yerel kopya üzerinden geri dirilmesini engeller.
+export async function localAddDeletedAccount(input: {
+  id: string;
+  testId: string;
+  name: string;
+  className: string;
+}): Promise<void> {
+  const store = await readStore();
+  const deleted = pushTombstone(store.deleted, {
+    id: input.id,
+    testId: input.testId,
+    name: input.name,
+    className: input.className,
+    deletedAt: new Date().toISOString(),
+  });
+  await writeStore({ ...store, deleted });
+}
+
+export async function localIsAccountDeleted(
+  ref: { id: string; testId: string; name?: string; className?: string },
+  checkIdentity = false
+): Promise<boolean> {
+  const store = await readStore();
+  const list = store.deleted ?? [];
+  if (list.some((d) => d.id === ref.id)) return true;
+  // Kimlik eşleşmesi yalnızca cookie'den hesap geri yüklenirken kontrol edilir;
+  // yeni oluşturulmuş geçerli bir hesabın engellenmemesi için.
+  if (!checkIdentity || !ref.name || !ref.className) return false;
+  return list.some(
+    (d) =>
+      d.testId === ref.testId &&
+      sameText(d.name, ref.name!) &&
+      sameText(d.className, ref.className!)
+  );
+}
+
 export async function localDeleteAccount(accountId: string): Promise<void> {
   const store = await readStore();
+  const account = store.accounts.find((a) => a.id === accountId);
   const next = store.accounts.filter((a) => a.id !== accountId);
   if (next.length === store.accounts.length) throw new Error("Hesap bulunamadi");
-  await writeStore({ ...store, accounts: next });
+  const deleted = account
+    ? pushTombstone(store.deleted, {
+        id: account.id,
+        testId: account.testId,
+        name: account.name,
+        className: account.className,
+        deletedAt: new Date().toISOString(),
+      })
+    : store.deleted;
+  await writeStore({ ...store, accounts: next, deleted });
 }
 
 export async function localListDirtyAccounts(): Promise<LocalAccount[]> {
@@ -215,6 +290,8 @@ export async function localRestoreAccount(input: {
   name: string;
   className: string;
   discordId?: string;
+  answers?: Record<string, number[]>;
+  completedAt?: string | null;
 }): Promise<LocalAccount> {
   const store = await readStore();
   const existing =
@@ -232,11 +309,12 @@ export async function localRestoreAccount(input: {
     testId: input.testId,
     name: input.name,
     className: input.className,
-    answers: {},
-    completedAt: null,
+    answers: input.answers ?? {},
+    completedAt: input.completedAt ?? null,
     createdAt: new Date().toISOString(),
     discordId: input.discordId,
-    dirty: true,
+    // Discord'dan geri yüklenen kayıt zaten senkron; boş mesajla ezilmemeli
+    dirty: !input.discordId,
   };
   store.accounts.unshift(account);
   await writeStore(store);

@@ -26,6 +26,10 @@ export default function TestAccountGate({ testId, testName }: { testId: string; 
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Hesap oluşturulamadı");
+      // Silinen/önceki oturumun cevapları yeni hesaba taşınmasın
+      try {
+        window.localStorage.removeItem(`test_answers_${testId}`);
+      } catch {}
       router.refresh();
     } catch (err) {
       setError((err as Error).message);

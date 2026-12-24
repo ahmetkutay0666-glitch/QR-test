@@ -316,21 +316,53 @@ export default function PlaceTest({
                 const isCorrect = r.selectedIndex === r.correctIndex;
                 const answered = r.selectedIndex >= 0;
                 return (
-                  <div key={i} className="rounded-lg border border-neutral-800 bg-neutral-950 p-4">
+                  <div
+                    key={i}
+                    className={`rounded-lg border p-4 ${
+                      isCorrect
+                        ? "border-emerald-700/70 bg-emerald-950/25"
+                        : answered
+                          ? "border-red-700/70 bg-red-950/20"
+                          : "border-neutral-800 bg-neutral-950"
+                    }`}
+                  >
                     <p className="text-[11px] uppercase tracking-[0.14em] text-neutral-500">{r.venueName}</p>
-                    <p className="mt-1 text-sm text-neutral-100">{r.question}</p>
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                      <span className={isCorrect ? "text-emerald-400" : answered ? "text-red-400" : "text-neutral-400"}>
-                        {isCorrect ? "Doğru (+30)" : answered ? "Yanlış (-10)" : "Boş (0)"}
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium text-neutral-100">{r.question}</p>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          isCorrect
+                            ? "bg-emerald-600/20 text-emerald-300"
+                            : answered
+                              ? "bg-red-600/20 text-red-300"
+                              : "bg-neutral-800 text-neutral-400"
+                        }`}
+                      >
+                        {isCorrect ? "✓ Doğru (+30)" : answered ? "✗ Yanlış (-10)" : "Boş (0)"}
                       </span>
-                      <span className="text-neutral-400">
-                        Senin cevabın: {answered ? `${String.fromCharCode(65 + r.selectedIndex)} - ${r.options[r.selectedIndex]}` : "Boş"}
-                      </span>
-                      {!isCorrect && (
-                        <span className="text-neutral-300">
-                          Doğru cevap: {String.fromCharCode(65 + r.correctIndex)} - {r.options[r.correctIndex]}
-                        </span>
-                      )}
+                    </div>
+                    <div className="mt-3 space-y-1.5">
+                      {r.options.map((opt, oi) => {
+                        const isSelected = r.selectedIndex === oi;
+                        const isAnswer = r.correctIndex === oi;
+                        return (
+                          <div
+                            key={oi}
+                            className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${
+                              isAnswer
+                                ? "border-emerald-700/60 bg-emerald-950/40 text-emerald-100"
+                                : isSelected
+                                  ? "border-red-700/60 bg-red-950/40 text-red-100"
+                                  : "border-neutral-800/80 bg-neutral-950/40 text-neutral-400"
+                            }`}
+                          >
+                            <span className="w-5 text-xs opacity-70">{String.fromCharCode(65 + oi)}</span>
+                            <span className="flex-1">{opt}</span>
+                            {isAnswer && <span className="text-[11px] font-medium text-emerald-400">doğru</span>}
+                            {isSelected && !isAnswer && <span className="text-[11px] font-medium text-red-400">senin cevabın</span>}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );

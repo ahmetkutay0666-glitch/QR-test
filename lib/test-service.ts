@@ -23,7 +23,7 @@ type TestData = {
 export type TestView = LocalTest;
 
 let testsCache: { at: number; items: TestView[] } | null = null;
-const TESTS_TTL_MS = 30_000;
+const TESTS_TTL_MS = 5 * 60_000;
 
 function encodeTest(data: TestData): string {
   const header = `${HEADER}${data.name}`;
@@ -64,11 +64,10 @@ async function listDiscordTests(): Promise<TestView[]> {
 }
 
 async function getDiscordTest(id: string): Promise<TestView | null> {
-  // Önce cache
-  if (testsCache && Date.now() - testsCache.at < TESTS_TTL_MS) {
-    const found = testsCache.items.find((t) => t.id === id);
-    if (found) return found;
-  }
+  // Önce snapshot/cache (ek Discord isteği yok)
+  const cached = testsCache && Date.now() - testsCache.at < TESTS_TTL_MS ? testsCache.items : await listDiscordTests();
+  const found = cached.find((t) => t.id === id);
+  if (found) return found;
   try {
     const msg = await fetchMessage(id);
     if (!msg) return null;

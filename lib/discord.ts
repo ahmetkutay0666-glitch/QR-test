@@ -23,7 +23,7 @@ export type OutgoingFile = { filename: string; type: string; data: Buffer };
 
 let nextDiscordAt = 0;
 let discordQueue: Promise<void> = Promise.resolve();
-const MIN_DISCORD_GAP_MS = 350;
+const MIN_DISCORD_GAP_MS = 120;
 
 async function waitDiscordTurn() {
   const run = discordQueue.then(async () => {
@@ -82,35 +82,54 @@ export async function fetchMessage(messageId: string): Promise<DiscordMessage | 
   return (await res.json()) as DiscordMessage;
 }
 
-// Kanaldaki botun kendi mesajlarını sayfalayarak toplar
+// Kanaldaki botun kendi mesajlarını sayfalayarak toplar (tek snapshot, uzun önbellek)
 let botMessagesCache: { at: number; max: number; items: DiscordMessage[] } | null = null;
-const BOT_MESSAGES_TTL_MS = 30_000;
+let botMessagesInflight: Promise<DiscordMessage[]> | null = null;
+const BOT_MESSAGES_TTL_MS = 5 * 60_000;
 
 export async function listBotMessages(max = 500): Promise<DiscordMessage[]> {
   if (botMessagesCache && Date.now() - botMessagesCache.at < BOT_MESSAGES_TTL_MS && botMessagesCache.max >= max) {
     return botMessagesCache.items;
   }
-  const { channelId } = getConfig();
-  const botId = await getBotUserId();
-  const out: DiscordMessage[] = [];
-  let before: string | undefined;
+  if (botMessagesInflight) return botMessagesInflight;
 
-  while (out.length < max) {
-    const qs = new URLSearchParams({ limit: "100" });
-    if (before) qs.set("before", before);
+  botMessagesInflight = (async () => {
+    const { channelId } = getConfig();
+    const botId = await getBotUserId();
+    const out: DiscordMessage[] = [];
+    let before: string | undefined;
 
-    const res = await request(`/channels/${channelId}/messages?${qs.toString()}`);
-    await ensureOk(res, "mesaj listeleme");
+    while (out.length < max) {
+      const qs = new URLSearchParams({ limit: "100" });
+      if (before) qs.set("before", before);
 
-    const batch = (await res.json()) as DiscordMessage[];
-    if (batch.length === 0) break;
+      const res = await request(`/channels/${channelId}/messages?${qs.toString()}`);
+      await ensureOk(res, "mesaj listeleme");
 
-    out.push(...batch.filter((m) => m.author.id === botId));
-    before = batch[batch.length - 1].id;
-    if (batch.length < 100) break;
+      const batch = (await res.json()) as DiscordMessage[];
+      if (batch.length === 0) break;
+
+      out.push(...batch.filter((m) => m.author.id === botId));
+      before = batch[batch.length - 1].id;
+      if (batch.length < 100) break;
+    }
+    botMessagesCache = { at: Date.now(), max, items: out };
+    return out;
+  })().finally(() => {
+    botMessagesInflight = null;
+  });
+
+  return botMessagesInflight;
+}
+
+// Önbellekteki mesaj snapshot'ından tek mesajı okur (ek Discord isteği yok)
+export async function getCachedBotMessage(messageId: string): Promise<DiscordMessage | null> {
+  try {
+    const msgs = await listBotMessages();
+    return msgs.find((m) => m.id === messageId) ?? null;
+  } catch {
+    return null;
   }
-  botMessagesCache = { at: Date.now(), max, items: out };
-  return out;
 }
 
 // Mevcut ekleri korumak için keepIds, yeni dosyalar için files kullanılır.

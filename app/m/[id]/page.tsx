@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getEmbedUrl } from "@/lib/media";
-import { getPlace } from "@/lib/place-service";
+import { getPlace, getPlaceNames } from "@/lib/place-service";
 import { getTest, getTestByVenueId } from "@/lib/test-service";
 import { getCurrentAccountForTest } from "@/lib/account-service";
 import PlaceTest from "@/components/PlaceTest";
@@ -48,10 +48,11 @@ export default async function VisitorPage({ params, searchParams }: Props) {
     return <TestAccountGate testId={test.id} testName={test.name} />;
   }
 
+  const names = test ? await getPlaceNames(venueIds) : {};
   const testVenues = test
-    ? (await Promise.all(venueIds.map((vid) => getPlace(vid)))).map((p, i) => ({
-        id: venueIds[i],
-        name: p?.data.name ?? `Sayfa ${i + 1}`,
+    ? venueIds.map((vid, i) => ({
+        id: vid,
+        name: names[vid] ?? `Sayfa ${i + 1}`,
       }))
     : [];
 

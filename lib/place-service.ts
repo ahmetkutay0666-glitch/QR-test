@@ -7,6 +7,7 @@ import {
   editMessage,
   fetchMessage,
   getBotUserId,
+  getCachedBotMessage,
   listBotMessages,
   type DiscordAttachment,
   type DiscordMessage,
@@ -50,17 +51,41 @@ export type PlaceView = {
 const MESSAGE_ID = /^\d{5,25}$/;
 
 const placeCache = new Map<string, { at: number; value: PlaceView | null }>();
-const PLACE_TTL_MS = 30_000;
+const PLACE_TTL_MS = 5 * 60_000;
+
+const dataCache = new Map<string, { at: number; value: PlaceData | null }>();
+const DATA_TTL_MS = 5 * 60_000;
+
+let namesCache: { at: number; items: { id: string; name: string }[] } | null = null;
+const NAMES_TTL_MS = 5 * 60_000;
+
+function placeNameFromMessage(msg: DiscordMessage): string | null {
+  const inline = extractInlineData(msg.content);
+  if (inline?.name) return inline.name;
+  const m = /^\[Mekan\]\s*(.+)$/m.exec(msg.content);
+  return m?.[1]?.trim() || null;
+}
 
 async function readData(msg: DiscordMessage): Promise<PlaceData | null> {
   const file = msg.attachments.find((a) => a.filename === "data.json");
+  const key = `${msg.id}:${file?.id ?? "inline"}`;
+  const cached = dataCache.get(key);
+  if (cached && Date.now() - cached.at < DATA_TTL_MS) return cached.value;
+
+  let value: PlaceData | null = null;
   if (file) {
-    const res = await fetch(file.url, { cache: "no-store" });
-    if (!res.ok) return null;
-    const parsed = await res.json().catch(() => null);
-    return isPlaceData(parsed) ? parsed : null;
+    try {
+      const res = await fetch(file.url, { cache: "force-cache" });
+      if (res.ok) {
+        const parsed = await res.json().catch(() => null);
+        if (isPlaceData(parsed)) value = parsed;
+      }
+    } catch {}
+  } else {
+    value = extractInlineData(msg.content);
   }
-  return extractInlineData(msg.content);
+  dataCache.set(key, { at: Date.now(), value });
+  return value;
 }
 
 function toMedia(a: DiscordAttachment): Media | null {
@@ -99,14 +124,14 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
 
   if (!MESSAGE_ID.test(id)) return null;
   try {
-    const msg = await fetchMessage(id);
+    // Önce önbellekteki kanal snapshot'ından al (ek Discord API isteği yok)
+    let msg = await getCachedBotMessage(id);
     if (!msg) {
-      placeCache.set(id, { at: Date.now(), value: null });
-      return null;
-    }
-    if (msg.author.id !== (await getBotUserId())) {
-      placeCache.set(id, { at: Date.now(), value: null });
-      return null;
+      msg = await fetchMessage(id);
+      if (!msg || msg.author.id !== (await getBotUserId())) {
+        placeCache.set(id, { at: Date.now(), value: null });
+        return null;
+      }
     }
 
     const data = await readData(msg);
@@ -136,30 +161,43 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
   }
 }
 
+async function discordPlaceNames(): Promise<{ id: string; name: string }[]> {
+  if (namesCache && Date.now() - namesCache.at < NAMES_TTL_MS) return namesCache.items;
+  const msgs = await listBotMessages();
+  const items = msgs
+    .map((m) => {
+      const name = placeNameFromMessage(m);
+      return name ? { id: m.id, name } : null;
+    })
+    .filter((p): p is { id: string; name: string } => p !== null);
+  namesCache = { at: Date.now(), items };
+  return items;
+}
+
 export async function listPlaces(): Promise<{ id: string; name: string }[]> {
   const local = await localListPlaces();
   if (!hasDiscordConfig()) return local;
 
   try {
-    const msgs = await listBotMessages();
-    const discord = (
-      await Promise.all(
-        msgs.map(async (m) => {
-          const hasData = m.content.includes("```json") || m.attachments.some((a) => a.filename === "data.json");
-          if (!hasData) return null;
-          const data = await readData(m);
-          if (!data) return null;
-          return { id: m.id, name: data.name };
-        })
-      )
-    ).filter((p): p is { id: string; name: string } => p !== null);
-
+    const discord = await discordPlaceNames();
     const seen = new Set(local.map((p) => p.id));
     return [...local, ...discord.filter((p) => !seen.has(p.id))];
   } catch {
     // Discord erisilemezse yerel kayitlari goster.
     return local;
   }
+}
+
+// Test içindeki sayfa isimlerini tek snapshot'tan döndürür (sayfa başına Discord isteği yok)
+export async function getPlaceNames(ids: string[]): Promise<Record<string, string>> {
+  const local = await localListPlaces();
+  const map: Record<string, string> = Object.fromEntries(local.map((p) => [p.id, p.name]));
+  if (hasDiscordConfig()) {
+    try {
+      for (const p of await discordPlaceNames()) map[p.id] = p.name;
+    } catch {}
+  }
+  return map;
 }
 
 export class NotFoundError extends AppError {
@@ -211,6 +249,7 @@ async function writePlace({ data, current, removeIds, files }: WriteOpts): Promi
     return msg.id;
   }
   const msg = await createMessage(content, outgoing);
+  namesCache = null;
   return msg.id;
 }
 
@@ -241,6 +280,7 @@ export async function updatePlace(
     files,
   });
   placeCache.delete(id);
+  namesCache = null;
   return result;
 }
 
@@ -266,6 +306,7 @@ export async function updateQr(
     files: logo ? [logo] : [],
   });
   placeCache.delete(id);
+  namesCache = null;
   return result;
 }
 
@@ -280,4 +321,6 @@ export async function deletePlace(id: string): Promise<void> {
   if (!place) throw new NotFoundError();
   await deleteMessage(id);
   placeCache.delete(id);
+  namesCache = null;
 }
+
